@@ -148,24 +148,110 @@ This port would not have been possible without the following projects and commun
 - **[andybalholm/edl](https://github.com/andybalholm/edl)** & **[BananaHackers](https://bananahackers.net/)** — Qualcomm EDL flashing tool and Nokia 8110 4G (`TA-1048`) Firehose / hardware documentation.
 - **Antigravity (Google DeepMind)** — Collaboration on the bring-up, debugging, source patches, and custom utilities (`nokia_mouse`, `NokiaGuide`, `NokiaDialer`, `NokiaLauncher`).
 
-## Building
-1. Place this repository at `device/nokia/argon/`.
-2. Extract proprietary blobs from stock `TA-1048` v17.00.17.01 `system.img` into `vendor/nokia/argon/` using `extract_ta1048_blobs.py` and the updated `argon-vendor-blobs.mk` (plus platform-signed 32-bit ARM Marshmallow `ims.apk`, `libimscamera_jni.so`, and `libimsmedia_jni.so`).
-3. Install ARM kernel UAPI headers from `kaios-dev/Nokia_8110_4G_OSS` into `out/target/product/argon/obj/KERNEL_OBJ/usr`.
-4. Build in an Ubuntu 18.04 (`linux/amd64`) container with OpenJDK 8 (`JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64`), Python 2.7, and `gcc 7.5` (works on Apple Silicon macOS via Lima + Rosetta 2 + `qemu-i386-static` on an `ext4` virtual disk):
+## Building from Source
+
+### 1. Host Environment Requirements
+- **OS:** Ubuntu 18.04 (`x86_64`) — natively or inside a `linux/amd64` Docker container (tested on Apple Silicon macOS via Lima + Rosetta 2 + `qemu-i386-static` on a case-sensitive `ext4` virtual disk).
+- **Toolchain:** OpenJDK 8 (`JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64`), Python 2.7, `gcc 7.5`, `git`, `repo`, `bc`, `bison`, `flex`, `gperf`, `libxml2-utils`, `zlib1g-dev`, `lzop`, `android-tools-fsutils` (`simg2img`).
+- **Disk & RAM:** ~100 GB free on a **case-sensitive** filesystem (`ext4`), 12+ GB RAM (or 8 GB RAM + swap).
+
+### 2. Sync LineageOS 13.0 (`cm-13.0`) & Clone This Device Tree
+```bash
+mkdir -p los13 && cd los13
+repo init -u https://github.com/LineageOS/android.git -b cm-13.0 --depth=1
+repo sync -c -j4 --no-tags --no-clone-bundle
+
+git clone https://github.com/t-shock/android_device_nokia_argon.git device/nokia/argon
+```
+
+### 3. Apply the 9 Source Patches
+From the root of the `los13` tree:
+```bash
+git -C bootable/recovery apply device/nokia/argon/patches/bootable_recovery.patch
+git -C build apply device/nokia/argon/patches/build.patch
+git -C frameworks/base apply device/nokia/argon/patches/frameworks_base.patch
+git -C frameworks/native apply device/nokia/argon/patches/frameworks_native.patch
+git -C hardware/qcom/display-caf/msm8916 apply device/nokia/argon/patches/hardware_qcom_display-caf_msm8916.patch
+git -C hardware/ril apply device/nokia/argon/patches/hardware_ril.patch
+git -C packages/services/Telephony apply device/nokia/argon/patches/packages_services_Telephony.patch
+git -C packages/apps/Dialer apply device/nokia/argon/patches/packages_apps_Dialer.patch
+git -C packages/apps/ContactsCommon apply device/nokia/argon/patches/packages_apps_ContactsCommon.patch
+```
+
+### 4. Extract Proprietary Blobs (`vendor/nokia/argon`)
+1. Obtain a stock `TA-1048` v17.00.17.01 firmware dump (`system.img`), mount it read-only, and extract the required Qualcomm/Nokia blobs into `vendor/nokia/argon/` using `device/nokia/argon/extract_ta1048_blobs.py` and `device/nokia/argon/argon-vendor-blobs.mk`.
+2. For **VoLTE**, place 32-bit ARM Marshmallow `ims.apk`, `libimscamera_jni.so`, and `libimsmedia_jni.so` (from [TheMuppets/proprietary_vendor_motorola](https://github.com/TheMuppets/proprietary_vendor_motorola) `cm-13.0` `athene`) into `vendor/nokia/argon/proprietary/` as referenced in `argon-vendor-blobs.mk`.
+3. *(Optional)* Download [Traditional T9 (`TT9 v60.0`)](https://github.com/sspanak/tt9/releases/tag/v60.0) into `vendor/nokia/argon/proprietary/app/TraditionalT9/TraditionalT9.apk` if you want it pre-baked.
+
+### 5. Install Kernel UAPI Headers
+Clone `kaios-dev/Nokia_8110_4G_OSS` (`17.00.17.01`) and install the ARM UAPI headers into the build output tree:
+```bash
+git clone --depth=1 -b 17.00.17.01 https://github.com/kaios-dev/Nokia_8110_4G_OSS.git ../nokia-kernel-oss
+make -C ../nokia-kernel-oss/kernel ARCH=arm headers_install \
+  INSTALL_HDR_PATH="$PWD/out/target/product/argon/obj/KERNEL_OBJ/usr"
+```
+
+### 6. Compile `boot.img`, `recovery.img`, and `system.img`
 ```bash
 export ANDROID_COMPILE_WITH_JACK=false
 export EXPERIMENTAL_USE_JAVA8=true
+export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
+export PATH="$JAVA_HOME/bin:$PATH"
+
 source build/envsetup.sh
 lunch cm_argon-userdebug
-make -j4 bootimage recoveryimage systemimage
+make -j$(nproc) bootimage recoveryimage systemimage
 ```
+Outputs will be written to `out/target/product/argon/{boot.img,recovery.img,system.img}`.
 
-## Flashing (Qualcomm EDL)
-Convert sparse `system.img` to raw (`simg2img system.img system_raw.img`) and flash with [`andybalholm/edl`](https://github.com/andybalholm/edl) + the Nokia 8110 4G Firehose loader (`8110.mbn`):
+---
+
+## Flashing Prebuilt Releases (Qualcomm EDL)
+
+> **Warning:** Flashing replaces KaiOS with Android 6.0.1. Always back up your stock `boot`, `recovery`, `system`, and `userdata` partitions first!
+
+### Prerequisites
+- Prebuilt `boot.img`, `recovery.img`, and `system.img` from the [GitHub Releases](https://github.com/t-shock/android_device_nokia_argon/releases) page (or your own build).
+- [`andybalholm/edl`](https://github.com/andybalholm/edl) (or `bkerler/edl`) and the Nokia 8110 4G Firehose loader (`8110.mbn`).
+- `simg2img` (from `android-tools-fsutils` / `android-platform-tools`) to convert sparse `system.img` to raw `system_raw.img`.
+
+### Steps
+1. **Convert sparse `system.img` to raw:**
+   ```bash
+   simg2img system.img system_raw.img
+   ```
+2. **Enter Qualcomm EDL (9008) Mode:**
+   - Power off the phone (or remove and reinsert the battery).
+   - Hold **`*` + `#`** (or **Up + Down** depending on variant) while plugging in the USB cable until the device enumerates as Qualcomm HS-USB QDLoader `9008` (or run `adb reboot edl` if ADB is enabled).
+3. **Back up your stock partitions (recommended):**
+   ```bash
+   edl --loader 8110.mbn r boot stock_boot.img
+   edl --loader 8110.mbn r recovery stock_recovery.img
+   edl --loader 8110.mbn r system stock_system_raw.img
+   ```
+4. **Flash LineageOS 13.0:**
+   ```bash
+   edl --loader 8110.mbn w boot boot.img
+   edl --loader 8110.mbn w recovery recovery.img
+   edl --loader 8110.mbn w system system_raw.img
+   ```
+   If coming from stock KaiOS (first-time install), also wipe `cache` and `userdata` so Android boots cleanly:
+   ```bash
+   edl --loader 8110.mbn e cache
+   edl --loader 8110.mbn e userdata
+   ```
+5. **Reboot:**
+   ```bash
+   edl --loader 8110.mbn reset
+   ```
+   *(First boot takes ~2–4 minutes while ART optimizes system apps. Subsequent boots are much faster.)*
+
+### Optional Post-Flash Tweaks (via ADB)
 ```bash
-edl --loader 8110.mbn w boot boot.img
-edl --loader 8110.mbn w recovery recovery.img
-edl --loader 8110.mbn w system system_raw.img
-edl --loader 8110.mbn reset
+# Disable dialpad DTMF tones (prevents stuck beep on hardware keypad in stock Dialer)
+adb shell settings put system dtmf_tone 0
+
+# Optional: install 8110 Launcher (custom D-pad launcher with Dual SIM / VoLTE status)
+# Download APK from https://github.com/t-shock/8110-4g-android-launcher/releases
+adb install -r 8110-Launcher-v1.2.apk
 ```
