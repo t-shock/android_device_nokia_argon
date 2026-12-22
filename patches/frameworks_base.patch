@@ -10,3 +10,798 @@ index 470d824a..7aaaeeaa 100644
  include $(BUILD_PACKAGE)
  
  include $(call all-makefiles-under,$(LOCAL_PATH)/src)
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java b/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
+index 4c88a6d9..381acc63 100755
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
+@@ -2236,6 +2236,11 @@ public abstract class BaseStatusBar extends SystemUI implements
+                 || notification.vibrate != null;
+         boolean isHighPriority = sbn.getScore() >= INTERRUPTION_THRESHOLD;
+         boolean isFullscreen = notification.fullScreenIntent != null;
++        // Nokia 8110 (no touchscreen): never shrink full-screen intents (incoming calls,
++        // alarms) into a heads-up; always launch the full-screen activity instead.
++        if (isFullscreen) {
++            return false;
++        }
+         boolean hasTicker = mHeadsUpTicker && !TextUtils.isEmpty(notification.tickerText);
+         boolean isAllowed = notification.extras.getInt(Notification.EXTRA_AS_HEADS_UP,
+                 Notification.HEADS_UP_ALLOWED) != Notification.HEADS_UP_NEVER;
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index c7f4d0f9..05e42ef1 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -79,7 +79,7 @@ import com.android.server.am.BatteryStatsService;
+  * Eventually we may want to remove the notion of dummy value but for now this
+  * looks like the best approach.
+  */
+-class TelephonyRegistry extends ITelephonyRegistry.Stub {
++public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+     private static final String TAG = "TelephonyRegistry";
+     private static final boolean DBG = false; // STOPSHIP if true
+     private static final boolean DBG_LOC = false; // STOPSHIP if true
+@@ -700,6 +700,256 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         }
+     }
+ 
++    // --- Nokia 8110 4G: Instant (<20 ms) Incoming Call Caller-ID Splash ---
++    private static volatile TelephonyRegistry sInstance;
++    private android.view.View mInstantCallView;
++    private android.view.View mInstantTopCard;
++    private android.widget.TextView mInstantStateView;
++    private android.widget.TextView mInstantNameView;
++    private android.widget.TextView mInstantNumberView;
++    private android.widget.TextView mInstantAnsHintView;
++    private android.widget.TextView mInstantRejHintView;
++    private int mInstantCallGeneration = 0;
++
++    private final Runnable mHideInstantOverlayRunnable = new Runnable() {
++        @Override
++        public void run() {
++            removeInstantCallOverlayOnUi();
++        }
++    };
++
++    public static void onInCallActivityDrawn() {
++        final TelephonyRegistry inst = sInstance;
++        if (inst != null) {
++            android.os.Handler h = com.android.server.UiThread.getHandler();
++            h.removeCallbacks(inst.mHideInstantOverlayRunnable);
++            h.postDelayed(inst.mHideInstantOverlayRunnable, 80);
++        }
++    }
++
++    private void removeInstantCallOverlayOnUi() {
++        if (mInstantCallView != null) {
++            try {
++                android.view.WindowManager wm = (android.view.WindowManager)
++                        mContext.getSystemService(Context.WINDOW_SERVICE);
++                wm.removeViewImmediate(mInstantCallView);
++            } catch (Exception e) {
++                // ignore
++            }
++            mInstantCallView = null;
++            mInstantTopCard = null;
++            mInstantStateView = null;
++            mInstantNameView = null;
++            mInstantNumberView = null;
++            mInstantAnsHintView = null;
++            mInstantRejHintView = null;
++        }
++    }
++
++    private void handleInstantIncomingOverlay(final int subId, final int state,
++            final String incomingNumber) {
++        sInstance = this;
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            if (state == TelephonyManager.CALL_STATE_RINGING) {
++                final int phoneId = SubscriptionManager.getPhoneId(subId);
++                final int simCount = TelephonyManager.getDefault().getPhoneCount();
++                com.android.server.UiThread.getHandler().postAtFrontOfQueue(new Runnable() {
++                    @Override
++                    public void run() {
++                        showInstantCallOverlayOnUi(phoneId, simCount, incomingNumber);
++                        android.os.PowerManager pm = (android.os.PowerManager)
++                                mContext.getSystemService(Context.POWER_SERVICE);
++                        if (pm != null && !pm.isInteractive()) {
++                            pm.wakeUp(android.os.SystemClock.uptimeMillis(), "telephony:RINGING");
++                        }
++                    }
++                });
++            } else {
++                int ringingCount = 0;
++                int offhookCount = 0;
++                synchronized (mRecords) {
++                    for (int i = 0; i < mNumPhones; i++) {
++                        if (mCallState[i] == TelephonyManager.CALL_STATE_RINGING) ringingCount++;
++                        else if (mCallState[i] == TelephonyManager.CALL_STATE_OFFHOOK) offhookCount++;
++                    }
++                }
++                if (ringingCount == 0 && offhookCount == 0) {
++                    com.android.server.UiThread.getHandler().removeCallbacks(mHideInstantOverlayRunnable);
++                    com.android.server.UiThread.getHandler().postAtFrontOfQueue(mHideInstantOverlayRunnable);
++                } else if (ringingCount == 0 && offhookCount > 0) {
++                    com.android.server.UiThread.getHandler().post(new Runnable() {
++                        @Override
++                        public void run() {
++                            if (mInstantCallView != null && mInstantStateView != null) {
++                                mInstantStateView.setText("Connected");
++                                if (mInstantAnsHintView != null) {
++                                    mInstantAnsHintView.setVisibility(android.view.View.INVISIBLE);
++                                }
++                                if (mInstantRejHintView != null) {
++                                    mInstantRejHintView.setText("End: Hang up");
++                                }
++                            }
++                        }
++                    });
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++    }
++
++    private void showInstantCallOverlayOnUi(int phoneId, int simCount, final String rawNumber) {
++        final int gen = ++mInstantCallGeneration;
++        android.view.WindowManager wm = (android.view.WindowManager)
++                mContext.getSystemService(Context.WINDOW_SERVICE);
++        if (wm == null) return;
++
++        String header = "Incoming call";
++        if (simCount > 1 && phoneId >= 0 && phoneId < 4) {
++            header = "Incoming call  •  SIM " + (phoneId + 1);
++        }
++        final String displayNum = TextUtils.isEmpty(rawNumber) ? "Unknown" : rawNumber;
++
++        if (mInstantCallView == null) {
++            android.widget.LinearLayout root = new android.widget.LinearLayout(mContext);
++            root.setOrientation(android.widget.LinearLayout.VERTICAL);
++            root.setBackgroundColor(0xFFFAFAFA);
++
++            android.widget.LinearLayout topCard = new android.widget.LinearLayout(mContext);
++            topCard.setOrientation(android.widget.LinearLayout.VERTICAL);
++            topCard.setBackgroundColor(0xFF0288D1);
++            topCard.setPadding(14, 24, 14, 18);
++
++            android.widget.TextView stateTv = new android.widget.TextView(mContext);
++            stateTv.setTextColor(0xCCFFFFFF);
++            stateTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
++            topCard.addView(stateTv);
++
++            android.widget.TextView nameTv = new android.widget.TextView(mContext);
++            nameTv.setTextColor(0xFFFFFFFF);
++            nameTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
++            nameTv.setSingleLine(true);
++            nameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
++            nameTv.setPadding(0, 4, 0, 0);
++            topCard.addView(nameTv);
++
++            android.widget.TextView numTv = new android.widget.TextView(mContext);
++            numTv.setTextColor(0xE6FFFFFF);
++            numTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
++            numTv.setSingleLine(true);
++            numTv.setPadding(0, 2, 0, 0);
++            numTv.setVisibility(android.view.View.GONE);
++            topCard.addView(numTv);
++
++            root.addView(topCard, new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
++
++            android.view.View spacer = new android.view.View(mContext);
++            root.addView(spacer, new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
++
++            android.widget.LinearLayout bar = new android.widget.LinearLayout(mContext);
++            bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
++            bar.setBackgroundColor(0xFFEEEEEE);
++            bar.setPadding(12, 8, 12, 8);
++
++            android.widget.TextView ansTv = new android.widget.TextView(mContext);
++            ansTv.setTextColor(0xFF2E7D32);
++            ansTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
++            ansTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++            bar.addView(ansTv, new android.widget.LinearLayout.LayoutParams(
++                    0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
++
++            android.widget.TextView rejTv = new android.widget.TextView(mContext);
++            rejTv.setTextColor(0xFFC62828);
++            rejTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
++            rejTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++            rejTv.setGravity(android.view.Gravity.RIGHT);
++            bar.addView(rejTv, new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
++
++            root.addView(bar, new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
++
++            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
++                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
++                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
++                    android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
++                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
++                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                            | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
++                            | android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
++                    android.graphics.PixelFormat.OPAQUE);
++            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
++            lp.setTitle("NokiaInstantIncomingCall");
++
++            try {
++                wm.addView(root, lp);
++                mInstantCallView = root;
++                mInstantTopCard = topCard;
++                mInstantStateView = stateTv;
++                mInstantNameView = nameTv;
++                mInstantNumberView = numTv;
++                mInstantAnsHintView = ansTv;
++                mInstantRejHintView = rejTv;
++            } catch (Exception e) {
++                return;
++            }
++        }
++
++        mInstantStateView.setText(header);
++        mInstantNameView.setText(displayNum);
++        mInstantNumberView.setVisibility(android.view.View.GONE);
++        mInstantAnsHintView.setVisibility(android.view.View.VISIBLE);
++        mInstantAnsHintView.setText("Call / Open: Answer");
++        mInstantRejHintView.setText("End: Reject");
++
++        com.android.server.UiThread.getHandler().removeCallbacks(mHideInstantOverlayRunnable);
++        com.android.server.UiThread.getHandler().postDelayed(mHideInstantOverlayRunnable, 15000);
++
++        if (!TextUtils.isEmpty(rawNumber)) {
++            new Thread("NokiaCallerLookup") {
++                @Override
++                public void run() {
++                    android.database.Cursor c = null;
++                    String foundName = null;
++                    try {
++                        android.net.Uri uri = android.net.Uri.withAppendedPath(
++                                android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
++                                android.net.Uri.encode(rawNumber));
++                        c = mContext.getContentResolver().query(
++                                uri, new String[]{"display_name"}, null, null, null);
++                        if (c != null && c.moveToFirst()) {
++                            foundName = c.getString(0);
++                        }
++                    } catch (Exception e) {
++                        // ignore
++                    } finally {
++                        if (c != null) try { c.close(); } catch (Exception ignored) {}
++                    }
++                    if (!TextUtils.isEmpty(foundName)) {
++                        final String nameFinal = foundName;
++                        com.android.server.UiThread.getHandler().post(new Runnable() {
++                            @Override
++                            public void run() {
++                                if (mInstantNameView != null && gen == mInstantCallGeneration) {
++                                    mInstantNameView.setText(nameFinal);
++                                    mInstantNumberView.setText(displayNum);
++                                    mInstantNumberView.setVisibility(android.view.View.VISIBLE);
++                                }
++                            }
++                        });
++                    }
++                }
++            }.start();
++        }
++    }
++
+     public void notifyCallState(int state, String incomingNumber) {
+         if (!checkNotifyPermission("notifyCallState()")) {
+             return;
+@@ -755,6 +1005,7 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+             }
+             handleRemoveListLocked();
+         }
++        handleInstantIncomingOverlay(subId, state, incomingNumber);
+         broadcastCallStateChanged(state, incomingNumber, subId);
+     }
+ 
+diff --git a/services/core/java/com/android/server/am/ActivityRecord.java b/services/core/java/com/android/server/am/ActivityRecord.java
+index 3de20095..c26bdd0a 100755
+--- a/services/core/java/com/android/server/am/ActivityRecord.java
++++ b/services/core/java/com/android/server/am/ActivityRecord.java
+@@ -1014,6 +1014,9 @@ final class ActivityRecord {
+     }
+ 
+     void windowsDrawnLocked() {
++        if (shortComponentName != null && shortComponentName.contains("InCallActivity")) {
++            com.android.server.TelephonyRegistry.onInCallActivityDrawn();
++        }
+         if (displayStartTime != 0) {
+             reportLaunchTimeLocked(SystemClock.uptimeMillis());
+         }
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 63390073..2ef03f9d 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -3156,6 +3156,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             mPendingMetaAction = false;
+         }
+ 
++        // --- Nokia 8110: Global Software Volume HUD & Hold-CALL trigger ---
++        long nokiaVolRes = interceptNokiaVolumeKeys(keyCode, down, repeatCount);
++        if (nokiaVolRes != 0) {
++            return nokiaVolRes;
++        }
++
+         if (keyCode == KeyEvent.KEYCODE_BACK && !down) {
+             mHandler.removeCallbacks(mBackLongPress);
+         }
+@@ -5604,6 +5610,400 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+     }
+ 
++    // --- Nokia 8110: Fast Call Answer/End + Global Software Volume Popup HUD ---
++    private static final long NOKIA_CALL_HOLD_MS = 400L;
++    private static final long NOKIA_VOL_TIMEOUT_MS = 3500L;
++    private static final int[] NOKIA_VOL_STREAMS = new int[] {
++        AudioManager.STREAM_RING,
++        AudioManager.STREAM_MUSIC,
++        AudioManager.STREAM_VOICE_CALL,
++        AudioManager.STREAM_ALARM
++    };
++    private static final String[] NOKIA_VOL_LABELS = new String[] {
++        "Ring", "Media", "Call", "Alarm"
++    };
++
++    private volatile boolean mNokiaCallPhysDown = false;
++    private volatile long mNokiaCallDownUptime = 0L;
++    private boolean mNokiaCallConsumedForVol = false;
++    private volatile boolean mNokiaVolHudVisible = false;
++    private int mNokiaVolClosingKey = 0;
++    private volatile int mNokiaVolStreamIdx = 0;
++
++    private android.view.View mNokiaVolRoot;
++    private android.widget.TextView[] mNokiaVolTabs;
++    private android.widget.TextView mNokiaVolTitleTv;
++    private android.widget.TextView mNokiaVolValueTv;
++    private android.widget.ProgressBar mNokiaVolBar;
++    private android.widget.TextView mNokiaVolHintTv;
++
++    private final Runnable mHideNokiaVolRunnable = new Runnable() {
++        @Override
++        public void run() {
++            hideNokiaVolumeHudOnUi();
++        }
++    };
++
++    private long interceptNokiaVolumeKeys(int keyCode, boolean down, int repeatCount) {
++        // Eat the matching ACTION_UP of whichever key closed the Volume HUD
++        if (mNokiaVolClosingKey != 0 && keyCode == mNokiaVolClosingKey) {
++            if (!down) {
++                mNokiaVolClosingKey = 0;
++            }
++            return -1;
++        }
++
++        if (mNokiaVolHudVisible) {
++            // If CALL was held to open the HUD, ignore its release/repeats until released
++            if (keyCode == KeyEvent.KEYCODE_CALL && mNokiaCallConsumedForVol) {
++                if (!down) {
++                    mNokiaCallConsumedForVol = false;
++                }
++                return -1;
++            }
++
++            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_2) {
++                if (down) adjustNokiaVolumeStep(1);
++                return -1;
++            }
++            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_8) {
++                if (down) adjustNokiaVolumeStep(-1);
++                return -1;
++            }
++            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_4) {
++                if (down && repeatCount == 0) switchNokiaVolumeStream(-1);
++                return -1;
++            }
++            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_6) {
++                if (down && repeatCount == 0) switchNokiaVolumeStream(1);
++                return -1;
++            }
++            if (keyCode == KeyEvent.KEYCODE_POUND) {
++                if (down && repeatCount == 0) cycleNokiaRingerMode();
++                return -1;
++            }
++            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
++                    || keyCode == KeyEvent.KEYCODE_ENTER
++                    || keyCode == KeyEvent.KEYCODE_BACK
++                    || keyCode == KeyEvent.KEYCODE_CALL) {
++                if (down) {
++                    mNokiaVolClosingKey = keyCode;
++                    hideNokiaVolumeHud();
++                }
++                return -1;
++            }
++            // Any other key (e.g. HOME) closes the HUD and passes through
++            if (down) {
++                hideNokiaVolumeHud();
++            }
++            return 0;
++        }
++
++        // HUD not visible: detect ~400 ms hold on Green CALL key without breaking short-tap CALL
++        if (keyCode == KeyEvent.KEYCODE_CALL) {
++            if (down) {
++                if (mNokiaCallConsumedForVol) {
++                    return -1;
++                }
++                if (mNokiaCallPhysDown) {
++                    long elapsed = android.os.SystemClock.uptimeMillis() - mNokiaCallDownUptime;
++                    if (elapsed >= NOKIA_CALL_HOLD_MS) {
++                        mNokiaCallConsumedForVol = true;
++                        mNokiaCallPhysDown = false;
++                        openNokiaVolumeHud();
++                        return -1;
++                    }
++                    long wait = NOKIA_CALL_HOLD_MS - elapsed;
++                    return wait > 45L ? 45L : wait;
++                }
++            } else if (mNokiaCallConsumedForVol) {
++                mNokiaCallConsumedForVol = false;
++                return -1;
++            }
++        }
++        return 0;
++    }
++
++    private void openNokiaVolumeHud() {
++        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
++        TelecomManager tm = getTelecommService();
++        int idx = 0; // Default: Ring
++        if ((tm != null && tm.isInCall())
++                || (am != null && (am.getMode() == AudioManager.MODE_IN_CALL
++                        || am.getMode() == AudioManager.MODE_IN_COMMUNICATION))) {
++            idx = 2; // In-Call
++        } else if (am != null && am.isMusicActive()) {
++            idx = 1; // Media
++        }
++        mNokiaVolStreamIdx = idx;
++        mNokiaVolHudVisible = true;
++        android.os.Handler h = com.android.server.UiThread.getHandler();
++        h.removeCallbacks(mHideNokiaVolRunnable);
++        h.post(new Runnable() {
++            @Override
++            public void run() {
++                showOrUpdateNokiaVolumeHudOnUi();
++            }
++        });
++        h.postDelayed(mHideNokiaVolRunnable, NOKIA_VOL_TIMEOUT_MS);
++    }
++
++    private void hideNokiaVolumeHud() {
++        mNokiaVolHudVisible = false;
++        android.os.Handler h = com.android.server.UiThread.getHandler();
++        h.removeCallbacks(mHideNokiaVolRunnable);
++        h.post(mHideNokiaVolRunnable);
++    }
++
++    private void scheduleNokiaVolAutoHide() {
++        android.os.Handler h = com.android.server.UiThread.getHandler();
++        h.removeCallbacks(mHideNokiaVolRunnable);
++        h.post(new Runnable() {
++            @Override
++            public void run() {
++                if (mNokiaVolHudVisible) {
++                    showOrUpdateNokiaVolumeHudOnUi();
++                }
++            }
++        });
++        h.postDelayed(mHideNokiaVolRunnable, NOKIA_VOL_TIMEOUT_MS);
++    }
++
++    private void switchNokiaVolumeStream(int delta) {
++        int n = NOKIA_VOL_STREAMS.length;
++        mNokiaVolStreamIdx = (mNokiaVolStreamIdx + delta + n) % n;
++        scheduleNokiaVolAutoHide();
++    }
++
++    private void cycleNokiaRingerMode() {
++        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
++        if (am != null) {
++            int mode = am.getRingerMode();
++            int next = (mode == AudioManager.RINGER_MODE_NORMAL)
++                    ? AudioManager.RINGER_MODE_VIBRATE
++                    : (mode == AudioManager.RINGER_MODE_VIBRATE)
++                            ? AudioManager.RINGER_MODE_SILENT
++                            : AudioManager.RINGER_MODE_NORMAL;
++            try {
++                am.setRingerMode(next);
++            } catch (Exception ignored) {}
++        }
++        scheduleNokiaVolAutoHide();
++    }
++
++    private void adjustNokiaVolumeStep(int dir) {
++        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
++        if (am == null) return;
++        int stream = NOKIA_VOL_STREAMS[mNokiaVolStreamIdx];
++        try {
++            if (stream == AudioManager.STREAM_RING) {
++                int mode = am.getRingerMode();
++                int cur = am.getStreamVolume(stream);
++                int max = am.getStreamMaxVolume(stream);
++                if (dir < 0) {
++                    if (mode == AudioManager.RINGER_MODE_NORMAL && cur > 1) {
++                        am.setStreamVolume(stream, cur - 1, AudioManager.FLAG_PLAY_SOUND);
++                    } else if (mode == AudioManager.RINGER_MODE_NORMAL && cur <= 1) {
++                        am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
++                    } else if (mode == AudioManager.RINGER_MODE_VIBRATE) {
++                        am.setRingerMode(AudioManager.RINGER_MODE_SILENT);
++                    }
++                } else {
++                    if (mode == AudioManager.RINGER_MODE_SILENT) {
++                        am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
++                    } else if (mode == AudioManager.RINGER_MODE_VIBRATE) {
++                        am.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
++                        am.setStreamVolume(stream, 1, AudioManager.FLAG_PLAY_SOUND);
++                    } else if (cur < max) {
++                        am.setStreamVolume(stream, cur + 1, AudioManager.FLAG_PLAY_SOUND);
++                    }
++                }
++            } else {
++                int cur = am.getStreamVolume(stream);
++                int max = am.getStreamMaxVolume(stream);
++                int min = (stream == AudioManager.STREAM_VOICE_CALL) ? 1 : 0;
++                int next = cur + dir;
++                if (next < min) next = min;
++                if (next > max) next = max;
++                int flags = (stream == AudioManager.STREAM_VOICE_CALL)
++                        ? 0 : AudioManager.FLAG_PLAY_SOUND;
++                am.setStreamVolume(stream, next, flags);
++            }
++        } catch (Exception ignored) {}
++        scheduleNokiaVolAutoHide();
++    }
++
++    private void hideNokiaVolumeHudOnUi() {
++        mNokiaVolHudVisible = false;
++        if (mNokiaVolRoot != null) {
++            try {
++                WindowManager wm = (WindowManager) mContext.getSystemService(Context.WINDOW_SERVICE);
++                wm.removeViewImmediate(mNokiaVolRoot);
++            } catch (Exception ignored) {}
++            mNokiaVolRoot = null;
++            mNokiaVolTabs = null;
++            mNokiaVolTitleTv = null;
++            mNokiaVolValueTv = null;
++            mNokiaVolBar = null;
++            mNokiaVolHintTv = null;
++        }
++    }
++
++    private void showOrUpdateNokiaVolumeHudOnUi() {
++        if (!mNokiaVolHudVisible) return;
++        WindowManager wm = (WindowManager) mContext.getSystemService(Context.WINDOW_SERVICE);
++        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
++        if (wm == null || am == null) return;
++
++        if (mNokiaVolRoot == null) {
++            android.widget.LinearLayout card = new android.widget.LinearLayout(mContext);
++            card.setOrientation(android.widget.LinearLayout.VERTICAL);
++            android.graphics.drawable.GradientDrawable bg =
++                    new android.graphics.drawable.GradientDrawable();
++            bg.setColor(0xF2181E26);
++            bg.setCornerRadius(10f);
++            bg.setStroke(2, 0xFFFFD600);
++            card.setBackground(bg);
++            card.setPadding(10, 8, 10, 8);
++
++            // Stream selector tabs row: Ring | Media | Call | Alarm
++            android.widget.LinearLayout tabRow = new android.widget.LinearLayout(mContext);
++            tabRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
++            mNokiaVolTabs = new android.widget.TextView[NOKIA_VOL_LABELS.length];
++            for (int i = 0; i < NOKIA_VOL_LABELS.length; i++) {
++                android.widget.TextView t = new android.widget.TextView(mContext);
++                t.setText(NOKIA_VOL_LABELS[i]);
++                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
++                t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++                t.setGravity(android.view.Gravity.CENTER);
++                t.setPadding(4, 3, 4, 3);
++                tabRow.addView(t, new android.widget.LinearLayout.LayoutParams(
++                        0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
++                mNokiaVolTabs[i] = t;
++            }
++            card.addView(tabRow);
++
++            // Stream title + numeric value / ringer badge row
++            android.widget.LinearLayout infoRow = new android.widget.LinearLayout(mContext);
++            infoRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
++            infoRow.setPadding(2, 6, 2, 4);
++
++            mNokiaVolTitleTv = new android.widget.TextView(mContext);
++            mNokiaVolTitleTv.setTextColor(0xFFFFFFFF);
++            mNokiaVolTitleTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
++            mNokiaVolTitleTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++            infoRow.addView(mNokiaVolTitleTv, new android.widget.LinearLayout.LayoutParams(
++                    0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
++
++            mNokiaVolValueTv = new android.widget.TextView(mContext);
++            mNokiaVolValueTv.setTextColor(0xFFFFD600);
++            mNokiaVolValueTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
++            mNokiaVolValueTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++            infoRow.addView(mNokiaVolValueTv);
++            card.addView(infoRow);
++
++            // Horizontal volume bar
++            mNokiaVolBar = new android.widget.ProgressBar(
++                    mContext, null, android.R.attr.progressBarStyleHorizontal);
++            mNokiaVolBar.setPadding(2, 2, 2, 4);
++            card.addView(mNokiaVolBar, new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
++
++            // Key hints footer
++            mNokiaVolHintTv = new android.widget.TextView(mContext);
++            mNokiaVolHintTv.setTextColor(0xFFB0BEC5);
++            mNokiaVolHintTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
++            mNokiaVolHintTv.setGravity(android.view.Gravity.CENTER);
++            card.addView(mNokiaVolHintTv);
++
++            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
++                    WindowManager.LayoutParams.MATCH_PARENT,
++                    WindowManager.LayoutParams.WRAP_CONTENT,
++                    WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
++                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
++                            | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
++                    android.graphics.PixelFormat.TRANSLUCENT);
++            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
++            lp.y = 18;
++            lp.setTitle("NokiaVolumeHUD");
++
++            try {
++                wm.addView(card, lp);
++                mNokiaVolRoot = card;
++            } catch (Exception e) {
++                mNokiaVolHudVisible = false;
++                return;
++            }
++        }
++
++        int idx = mNokiaVolStreamIdx;
++        for (int i = 0; i < mNokiaVolTabs.length; i++) {
++            boolean sel = (i == idx);
++            mNokiaVolTabs[i].setTextColor(sel ? 0xFF121212 : 0xFFB0BEC5);
++            android.graphics.drawable.GradientDrawable tbg =
++                    new android.graphics.drawable.GradientDrawable();
++            tbg.setCornerRadius(6f);
++            tbg.setColor(sel ? 0xFFFFD600 : 0x00000000);
++            mNokiaVolTabs[i].setBackground(tbg);
++        }
++
++        int stream = NOKIA_VOL_STREAMS[idx];
++        int cur = am.getStreamVolume(stream);
++        int max = am.getStreamMaxVolume(stream);
++        int ringer = am.getRingerMode();
++
++        String ringerTag = (ringer == AudioManager.RINGER_MODE_SILENT) ? "Silent"
++                : (ringer == AudioManager.RINGER_MODE_VIBRATE) ? "Vibrate" : "Ring";
++
++        mNokiaVolTitleTv.setText(NOKIA_VOL_LABELS[idx] + " Volume");
++        if (stream == AudioManager.STREAM_RING && ringer != AudioManager.RINGER_MODE_NORMAL) {
++            mNokiaVolValueTv.setText(ringerTag.toUpperCase());
++            mNokiaVolBar.setMax(max > 0 ? max : 7);
++            mNokiaVolBar.setProgress(0);
++        } else {
++            mNokiaVolValueTv.setText(cur + " / " + max);
++            mNokiaVolBar.setMax(max > 0 ? max : 1);
++            mNokiaVolBar.setProgress(cur);
++        }
++        mNokiaVolHintTv.setText("▲/▼ Vol  •  ◀/▶ Type  •  # Mode (" + ringerTag + ")");
++    }
++
++    private void answerIncomingCallFast(final int retriesLeft) {
++        TelecomManager tm = getTelecommService();
++        if (tm != null && tm.isRinging()) {
++            tm.acceptRingingCall();
++            return;
++        }
++        if (retriesLeft > 0 && android.telephony.TelephonyManager.getDefault().getCallState()
++                == android.telephony.TelephonyManager.CALL_STATE_RINGING) {
++            mHandler.postDelayed(new Runnable() {
++                @Override
++                public void run() {
++                    answerIncomingCallFast(retriesLeft - 1);
++                }
++            }, 100);
++        }
++    }
++
++    private void endCallFast(final int retriesLeft) {
++        TelecomManager tm = getTelecommService();
++        if (tm != null && (tm.isRinging() || tm.isInCall())) {
++            tm.endCall();
++            return;
++        }
++        if (retriesLeft > 0 && android.telephony.TelephonyManager.getDefault().getCallState()
++                != android.telephony.TelephonyManager.CALL_STATE_IDLE) {
++            mHandler.postDelayed(new Runnable() {
++                @Override
++                public void run() {
++                    endCallFast(retriesLeft - 1);
++                }
++            }, 100);
++        }
++    }
++
+     /** {@inheritDoc} */
+     @Override
+     public int interceptKeyBeforeQueueing(KeyEvent event, int policyFlags) {
+@@ -5923,6 +6323,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     useHapticFeedback = false; // suppress feedback if already non-interactive
+                 }
+                 if (down) {
++                    // Nokia 8110: closing the slider flap ends/rejects any active or ringing call
++                    if (mNokiaVolHudVisible) {
++                        hideNokiaVolumeHud();
++                    }
++                    endCallFast(15);
+                     sleepPress(event.getEventTime());
+                 } else {
+                     sleepRelease(event.getEventTime());
+@@ -5942,6 +6347,25 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             case KeyEvent.KEYCODE_WAKEUP: {
+                 result &= ~ACTION_PASS_TO_USER;
+                 isWakeKey = true;
++                // Nokia 8110: KEY_WAKEUP is emitted by the slider Hall sensor on open -> answer call
++                if (down) {
++                    answerIncomingCallFast(15);
++                }
++                break;
++            }
++
++            case KeyEvent.KEYCODE_DEL: {
++                // Nokia 8110: red End key (scancode 116) -> hang up / reject while ringing or in call
++                TelecomManager telecomManager = getTelecommService();
++                boolean tmRinging = android.telephony.TelephonyManager.getDefault().getCallState()
++                        == android.telephony.TelephonyManager.CALL_STATE_RINGING;
++                if ((telecomManager != null
++                        && (telecomManager.isRinging() || telecomManager.isInCall())) || tmRinging) {
++                    result &= ~ACTION_PASS_TO_USER;
++                    if (down) {
++                        endCallFast(15);
++                    }
++                }
+                 break;
+             }
+ 
+@@ -5980,17 +6404,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             case KeyEvent.KEYCODE_CALL: {
+                 if (down) {
+                     TelecomManager telecomManager = getTelecommService();
+-                    if (telecomManager != null) {
+-                        if (telecomManager.isRinging()) {
+-                            Log.i(TAG, "interceptKeyBeforeQueueing:"
+-                                  + " CALL key-down while ringing: Answer the call!");
+-                            telecomManager.acceptRingingCall();
+-
+-                            // And *don't* pass this key thru to the current activity
+-                            // (which is presumably the InCallScreen.)
+-                            result &= ~ACTION_PASS_TO_USER;
+-                        }
++                    boolean ringingNow = (telecomManager != null && telecomManager.isRinging())
++                            || android.telephony.TelephonyManager.getDefault().getCallState()
++                                    == android.telephony.TelephonyManager.CALL_STATE_RINGING;
++                    if (ringingNow) {
++                        Log.i(TAG, "interceptKeyBeforeQueueing:"
++                              + " CALL key-down while ringing: Answer the call!");
++                        answerIncomingCallFast(15);
++                        result &= ~ACTION_PASS_TO_USER;
++                    } else if (event.getRepeatCount() == 0 && !mNokiaVolHudVisible) {
++                        mNokiaCallPhysDown = true;
++                        mNokiaCallDownUptime = android.os.SystemClock.uptimeMillis();
+                     }
++                } else {
++                    mNokiaCallPhysDown = false;
+                 }
+                 break;
+             }

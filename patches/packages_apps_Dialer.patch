@@ -1,3 +1,15 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 7d07a0b..2260ee8 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -70,6 +70,7 @@
+ 
+     <application
+         android:name="DialerApplication"
++        android:persistent="true"
+         android:label="@string/applicationLabel"
+         android:icon="@mipmap/ic_launcher_phone"
+         android:hardwareAccelerated="true"
 diff --git a/src/com/android/dialer/DialtactsActivity.java b/src/com/android/dialer/DialtactsActivity.java
 index 6f445aa..872d82a 100644
 --- a/src/com/android/dialer/DialtactsActivity.java

@@ -40,6 +40,7 @@ static const char *KEY_DEVS[] = {
 #define SC_LEFT   105
 #define SC_RIGHT  106
 #define SC_DOWN   108
+#define SC_POWER  116
 #define SC_HOME   139
 #define SC_BACK   158
 #define SC_SLIDE  249
@@ -194,7 +195,8 @@ int main(void) {
                             }
                             tap_key(ufd, KEY_SLEEP);
                         } else if (val == 0) {
-                            /* Flap sliding open: wake screen immediately */
+                            /* Flap sliding open: wake screen immediately
+                             * (PhoneWindowManager answers a ringing call on KEY_WAKEUP) */
                             tap_key(ufd, KEY_WAKEUP);
                         }
                         continue;
@@ -207,6 +209,7 @@ int main(void) {
                         }
                         continue;
                     }
+
 
                     /* Keypad events */
                     if (!mouse_mode) {

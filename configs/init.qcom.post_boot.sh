@@ -22,3 +22,49 @@ echo 0 > /proc/sys/vm/page-cluster 2>/dev/null
 echo "3072,4608,6144,9216,12288,16384" > /sys/module/lowmemorykiller/parameters/minfree 2>/dev/null
 stop tftp_server 2>/dev/null
 echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
+
+# Post-boot defaults & universal VoLTE IMS APN auto-seeder (Single & Dual SIM)
+(
+    while [ "$(getprop sys.boot_completed)" != "1" ]; do
+        sleep 2
+    done
+
+    if [ ! -f /data/misc/nokia8110_defaults_v1 ]; then
+        settings put system dtmf_tone 0
+        settings put global window_animation_scale 0.0
+        settings put global transition_animation_scale 0.0
+        settings put global animator_duration_scale 0.0
+        ime enable io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
+        ime set io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
+        touch /data/misc/nokia8110_defaults_v1
+    fi
+
+    # Wait up to ~60s for SIM(s) to report MCC+MNC (covers SIM PIN unlock) and auto-seed IMS APN if missing
+    i=0
+    while [ $i -lt 20 ]; do
+        NUMS=$(getprop gsm.sim.operator.numeric | tr "," " ")
+        for NUM in $NUMS; do
+            case "$NUM" in
+                [0-9][0-9][0-9][0-9][0-9]*)
+                    EXISTING=$(content query --uri content://telephony/carriers --where "numeric='$NUM' AND type LIKE '%ims%'" 2>/dev/null)
+                    if ! echo "$EXISTING" | grep -q "Row:"; then
+                        MCC=${NUM:0:3}
+                        MNC=${NUM:3}
+                        content insert --uri content://telephony/carriers \
+                            --bind name:s:IMS \
+                            --bind numeric:s:"$NUM" \
+                            --bind mcc:s:"$MCC" \
+                            --bind mnc:s:"$MNC" \
+                            --bind apn:s:ims \
+                            --bind type:s:ims \
+                            --bind protocol:s:IPV4V6 \
+                            --bind roaming_protocol:s:IPV4V6 \
+                            --bind carrier_enabled:i:1 >/dev/null 2>&1
+                    fi
+                    ;;
+            esac
+        done
+        i=$((i + 1))
+        sleep 3
+    done
+) &

@@ -40,6 +40,23 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(12, 10, 12, 16);
 
+        layout.addView(makeHeader("VOLUME CONTROL (ANYWHERE)"));
+        layout.addView(makeBody(
+            "- Hold Green CALL (0.4s): Volume Popup\n" +
+            "- Up / Down: Volume Up / Down\n" +
+            "- Left / Right: Ring / Media / Call / Alarm\n" +
+            "- #: Cycle Ring / Vibrate / Silent\n" +
+            "- OK, Back, or wait 3.5s: Close"
+        ));
+
+        layout.addView(makeHeader("CALLS & SLIDER FLAP"));
+        layout.addView(makeBody(
+            "- Open flap: Wake screen / Answer call\n" +
+            "- Close flap: End call & Sleep screen\n" +
+            "- Red End key: Hang up / Reject call\n" +
+            "- Any key (flap open): Wake screen"
+        ));
+
         layout.addView(makeHeader("MOUSE CURSOR MODE"));
         layout.addView(makeBody(
             "- Hold * (0.5s): Turn Mouse ON\n" +
@@ -70,7 +87,7 @@ public class MainActivity extends Activity {
         layout.addView(makeBody(
             "- #: Switch T9 / ABC / 123\n" +
             "- *: Symbols & Punctuation\n" +
-            "- Open TT9 app to add Greek\n\nSLIDER FLAP:\n- Open flap: Wake screen\n- Close flap: Sleep screen"
+            "- Open TT9 app to add languages"
         ));
 
         scroll.addView(layout);

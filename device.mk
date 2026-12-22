@@ -84,7 +84,7 @@ PRODUCT_PACKAGES += \
     nokia_mouse \
     NokiaGuide \
     NokiaDialer \
-    NokiaLauncher \
+    TraditionalT9 \
     hwcomposer.msm8909 \
     gralloc.msm8909 \
     copybit.msm8909 \
