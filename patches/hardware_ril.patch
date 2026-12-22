@@ -1,0 +1,13 @@
+diff --git a/libril/ril.cpp b/libril/ril.cpp
+index 6937497..4564fd3 100644
+--- a/libril/ril.cpp
++++ b/libril/ril.cpp
+@@ -4306,7 +4306,7 @@ RIL_register (const RIL_RadioFunctions *callbacks) {
+              callbacks->version, RIL_VERSION_MIN);
+         return;
+     }
+-    if (callbacks->version > RIL_VERSION) {
++    if (callbacks->version > 12) {
+         RLOGE("RIL_register: version %d is too new, max version is %d",
+              callbacks->version, RIL_VERSION);
+         return;

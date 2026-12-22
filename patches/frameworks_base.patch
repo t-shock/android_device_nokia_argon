@@ -1,0 +1,12 @@
+diff --git a/packages/StatementService/Android.mk b/packages/StatementService/Android.mk
+index 470d824a..7aaaeeaa 100644
+--- a/packages/StatementService/Android.mk
++++ b/packages/StatementService/Android.mk
+@@ -30,6 +30,7 @@ LOCAL_STATIC_JAVA_LIBRARIES := \
+     libprotobuf-java-nano \
+     volley
+ 
++LOCAL_JAVA_LIBRARIES += okhttp
+ include $(BUILD_PACKAGE)
+ 
+ include $(call all-makefiles-under,$(LOCAL_PATH)/src)

@@ -1,0 +1,22 @@
+diff --git a/core/Makefile b/core/Makefile
+index 75f3b57..586ce4b 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -1122,7 +1122,7 @@ endif
+ 	$(hide) ./build/tools/releasetools/make_recovery_patch $(ota_temp_root) $(ota_temp_root)
+ 	$(hide) rm -f $(TARGET_OUT)/bin/install-recovery.sh
+ 	$(hide) rm -f $(TARGET_OUT)/recovery-from-boot.p
+-	$(hide) cp $(ota_temp_root)/SYSTEM/bin/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh
++	$(hide) cp $(ota_temp_root)/SYSTEM/bin/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh 2>/dev/null || cp $(ota_temp_root)/SYSTEM/etc/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh
+ 	$(hide) cp $(ota_temp_root)/SYSTEM/recovery-from-boot.p $(TARGET_OUT)/recovery-from-boot.p
+ 
+ $(RECOVERY_RESOURCE_ZIP): $(INSTALLED_RECOVERYIMAGE_TARGET)
+diff --git a/core/proguard.flags b/core/proguard.flags
+index 0641627..9aa9deb 100644
+--- a/core/proguard.flags
++++ b/core/proguard.flags
+@@ -16,3 +16,4 @@
+ }
+ 
+ -include proguard_basic_keeps.flags
++-ignorewarnings

@@ -1,0 +1,3 @@
+# Nokia 8110 4G (TA-1048 / argon) system properties
+rild.libargs=-d /dev/smd0
+ro.sf.lcd_density=140

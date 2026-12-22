@@ -1,0 +1,72 @@
+diff --git a/src/com/android/dialer/DialtactsActivity.java b/src/com/android/dialer/DialtactsActivity.java
+index 6f445aa..872d82a 100644
+--- a/src/com/android/dialer/DialtactsActivity.java
++++ b/src/com/android/dialer/DialtactsActivity.java
+@@ -1735,4 +1735,45 @@ public class DialtactsActivity extends TransactionSafeActivity implements View.O
+         }
+         return FloatingActionButtonController.ALIGN_END;
+     }
++
++    // nokia8110_hw_keypad: direct hardware keypad dialing without mouse
++    @Override
++    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
++        boolean isDialKey = (keyCode >= android.view.KeyEvent.KEYCODE_0 && keyCode <= android.view.KeyEvent.KEYCODE_9)
++                || keyCode == android.view.KeyEvent.KEYCODE_STAR
++                || keyCode == android.view.KeyEvent.KEYCODE_POUND;
++        if (isDialKey && event.getRepeatCount() == 0) {
++            if (!mIsDialpadShown) {
++                showDialpadFragment(false);
++                final int kc = keyCode;
++                getWindow().getDecorView().post(new Runnable() {
++                    @Override
++                    public void run() {
++                        if (mDialpadFragment != null) {
++                            mDialpadFragment.keyPressed(kc);
++                        }
++                    }
++                });
++            } else if (mDialpadFragment != null) {
++                mDialpadFragment.keyPressed(keyCode);
++            }
++            return true;
++        }
++        if (mIsDialpadShown && mDialpadFragment != null) {
++            if (keyCode == android.view.KeyEvent.KEYCODE_DEL) {
++                mDialpadFragment.keyPressed(android.view.KeyEvent.KEYCODE_DEL);
++                return true;
++            }
++            if (keyCode == android.view.KeyEvent.KEYCODE_CALL
++                    || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
++                    || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
++                mDialpadFragment.handleDialButtonPressed();
++                return true;
++            }
++        } else if (!mIsDialpadShown && keyCode == android.view.KeyEvent.KEYCODE_CALL) {
++            showDialpadFragment(false);
++            return true;
++        }
++        return super.onKeyDown(keyCode, event);
++    }
+ }
+diff --git a/src/com/android/dialer/dialpad/DialpadFragment.java b/src/com/android/dialer/dialpad/DialpadFragment.java
+index 0b2c901..dfcec51 100644
+--- a/src/com/android/dialer/dialpad/DialpadFragment.java
++++ b/src/com/android/dialer/dialpad/DialpadFragment.java
+@@ -866,7 +866,7 @@ public class DialpadFragment extends Fragment
+         ((Context) getActivity()).unregisterReceiver(mCallStateReceiver);
+     }
+ 
+-    private void keyPressed(int keyCode) {
++    public void keyPressed(int keyCode) {
+         if (getView() == null || getView().getTranslationY() != 0) {
+             return;
+         }
+@@ -1272,7 +1272,7 @@ public class DialpadFragment extends Fragment
+      * user needs to press the dial button again, to dial it (general
+      * case described above).
+      */
+-    private void handleDialButtonPressed() {
++    public void handleDialButtonPressed() {
+         if (isDigitsEmpty()) { // No number entered.
+             handleDialButtonClickWithEmptyDigits();
+         } else {

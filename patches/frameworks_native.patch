@@ -1,0 +1,55 @@
+diff --git a/services/surfaceflinger/DisplayHardware/HWComposer.cpp b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
+index 17e91d9..5b21db6 100644
+--- a/services/surfaceflinger/DisplayHardware/HWComposer.cpp
++++ b/services/surfaceflinger/DisplayHardware/HWComposer.cpp
+@@ -500,12 +500,15 @@ sp<Fence> HWComposer::getDisplayFence(int disp) const {
+ }
+ 
+ uint32_t HWComposer::getFormat(int disp) const {
++    if (disp == HWC_DISPLAY_PRIMARY) return HAL_PIXEL_FORMAT_RGB_565;
+     if (static_cast<uint32_t>(disp) >= MAX_HWC_DISPLAYS || !mAllocatedDisplayIDs.hasBit(disp)) {
+ #ifdef USE_BGRA_8888
+         return HAL_PIXEL_FORMAT_BGRA_8888;
+ #else
+         return HAL_PIXEL_FORMAT_RGBA_8888;
+ #endif
++    } else if (disp == HWC_DISPLAY_PRIMARY) {
++        return HAL_PIXEL_FORMAT_RGB_565;
+     } else {
+         return mDisplayData[disp].format;
+     }
+diff --git a/services/surfaceflinger/RenderEngine/RenderEngine.cpp b/services/surfaceflinger/RenderEngine/RenderEngine.cpp
+index cb1d14c..6dd71eb 100644
+--- a/services/surfaceflinger/RenderEngine/RenderEngine.cpp
++++ b/services/surfaceflinger/RenderEngine/RenderEngine.cpp
+@@ -378,11 +378,12 @@ static status_t selectEGLConfig(EGLDisplay display, EGLint format,
+         attribs[EGL_RECORDABLE_ANDROID]         = EGL_TRUE;
+         attribs[EGL_SURFACE_TYPE]               = EGL_WINDOW_BIT|EGL_PBUFFER_BIT;
+         attribs[EGL_FRAMEBUFFER_TARGET_ANDROID] = EGL_TRUE;
+-        attribs[EGL_RED_SIZE]                   = 8;
+-        attribs[EGL_GREEN_SIZE]                 = 8;
+-        attribs[EGL_BLUE_SIZE]                  = 8;
+-        wantedAttribute                         = EGL_NONE;
+-        wantedAttributeValue                    = EGL_NONE;
++        attribs[EGL_RED_SIZE]                   = 5;
++        attribs[EGL_GREEN_SIZE]                 = 6;
++        attribs[EGL_BLUE_SIZE]                  = 5;
++        attribs[EGL_ALPHA_SIZE]                 = 0;
++        wantedAttribute                         = EGL_NATIVE_VISUAL_ID;
++        wantedAttributeValue                    = format;
+     } else {
+         // if no renderable type specified, fallback to a simplified query
+         wantedAttribute                         = EGL_NATIVE_VISUAL_ID;
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 941257c..84dd212 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -492,7 +492,7 @@ void SurfaceFlinger::init() {
+             *static_cast<HWComposer::EventHandler *>(this));
+ 
+     // get a RenderEngine for the given display / config (can't fail)
+-    mRenderEngine = RenderEngine::create(mEGLDisplay, mHwc->getVisualID());
++    mRenderEngine = RenderEngine::create(mEGLDisplay, HAL_PIXEL_FORMAT_RGB_565);
+ 
+     // retrieve the EGL context that was selected/created
+     mEGLContext = mRenderEngine->getEGLContext();

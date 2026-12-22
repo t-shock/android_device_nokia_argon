@@ -1,0 +1,97 @@
+diff --git a/minui/graphics_fbdev.cpp b/minui/graphics_fbdev.cpp
+index b017ff2..18fca1f 100644
+--- a/minui/graphics_fbdev.cpp
++++ b/minui/graphics_fbdev.cpp
+@@ -64,6 +64,12 @@ static void fbdev_blank(minui_backend* backend __unused, bool blank)
+     ret = ioctl(fb_fd, FBIOBLANK, blank ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK);
+     if (ret < 0)
+         perror("ioctl(): blank");
++    int bl = open("/sys/class/leds/lcd-backlight/brightness", O_WRONLY);
++    if (bl >= 0) {
++        const char* val = blank ? "0" : "180";
++        (void)write(bl, val, strlen(val));
++        close(bl);
++    }
+ }
+ 
+ static void set_displayed_framebuffer(unsigned n)
+@@ -149,16 +155,25 @@ static GRSurface* fbdev_init(minui_backend* backend) {
+         memcpy(gr_framebuffer+1, gr_framebuffer, sizeof(GRSurface));
+         gr_framebuffer[1].data = gr_framebuffer[0].data +
+             gr_framebuffer[0].height * gr_framebuffer[0].row_bytes;
+-
+-        gr_draw = gr_framebuffer+1;
+-
+     } else {
+         double_buffered = false;
++    }
+ 
+-        // Without double-buffering, we allocate RAM for a buffer to
+-        // draw in, and then "flipping" the buffer consists of a
+-        // memcpy from the buffer we allocated to the framebuffer.
+-
++    if (vi.bits_per_pixel == 16) {
++        /* Expose a 32-bit RGBX shadow surface to minui and convert to RGB_565 on flip */
++        gr_draw = (GRSurface*) malloc(sizeof(GRSurface));
++        gr_draw->width = vi.xres;
++        gr_draw->height = vi.yres;
++        gr_draw->pixel_bytes = 4;
++        gr_draw->row_bytes = vi.xres * 4;
++        gr_draw->data = (unsigned char*) malloc(gr_draw->height * gr_draw->row_bytes);
++        if (!gr_draw->data) {
++            perror("failed to allocate 32-bit shadow surface");
++            return NULL;
++        }
++    } else if (double_buffered) {
++        gr_draw = gr_framebuffer+1;
++    } else {
+         gr_draw = (GRSurface*) malloc(sizeof(GRSurface));
+         memcpy(gr_draw, gr_framebuffer, sizeof(GRSurface));
+         gr_draw->data = (unsigned char*) malloc(gr_draw->height * gr_draw->row_bytes);
+@@ -172,7 +187,7 @@ static GRSurface* fbdev_init(minui_backend* backend) {
+     fb_fd = fd;
+     set_displayed_framebuffer(0);
+ 
+-    printf("framebuffer: %d (%d x %d)\n", fb_fd, gr_draw->width, gr_draw->height);
++    printf("framebuffer: %d (%d x %d, hw_bpp=%d)\n", fb_fd, gr_draw->width, gr_draw->height, vi.bits_per_pixel);
+ 
+     fbdev_blank(backend, true);
+     fbdev_blank(backend, false);
+@@ -181,14 +196,32 @@ static GRSurface* fbdev_init(minui_backend* backend) {
+ }
+ 
+ static GRSurface* fbdev_flip(minui_backend* backend __unused) {
+-    if (double_buffered) {
+-        // Change gr_draw to point to the buffer currently displayed,
+-        // then flip the driver so we're displaying the other buffer
+-        // instead.
++    if (vi.bits_per_pixel == 16) {
++        unsigned target_buf = double_buffered ? (1 - displayed_buffer) : 0;
++        uint8_t* dst_base = gr_framebuffer[target_buf].data;
++        int dst_stride = gr_framebuffer[target_buf].row_bytes;
++        const uint8_t* src_base = gr_draw->data;
++        int src_stride = gr_draw->row_bytes;
++        for (int y = 0; y < gr_draw->height; y++) {
++            uint16_t* dst = reinterpret_cast<uint16_t*>(dst_base + y * dst_stride);
++            const uint8_t* src = src_base + y * src_stride;
++            for (int x = 0; x < gr_draw->width; x++) {
++                uint16_t r = src[0];
++                uint16_t g = src[1];
++                uint16_t b = src[2];
++                dst[x] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
++                src += 4;
++            }
++        }
++        if (double_buffered) {
++            set_displayed_framebuffer(target_buf);
++        } else {
++            ioctl(fb_fd, FBIOPAN_DISPLAY, &vi);
++        }
++    } else if (double_buffered) {
+         gr_draw = gr_framebuffer + displayed_buffer;
+         set_displayed_framebuffer(1-displayed_buffer);
+     } else {
+-        // Copy from the in-memory surface to the framebuffer.
+         memcpy(gr_framebuffer[0].data, gr_draw->data,
+                gr_draw->height * gr_draw->row_bytes);
+     }
