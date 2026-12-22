@@ -138,8 +138,15 @@ git -C packages/apps/Dialer apply device/nokia/argon/patches/packages_apps_Diale
 git -C packages/apps/ContactsCommon apply device/nokia/argon/patches/packages_apps_ContactsCommon.patch
 ```
 
-## Credits
-Ported and brought up in collaboration with **Antigravity (Google DeepMind)**.
+## Credits & Acknowledgements
+This port would not have been possible without the following projects and communities:
+- **[LineageOS (`cm-13.0`)](https://github.com/LineageOS/android)** — Android 6.0.1 / LineageOS 13.0 base OS, CAF display HAL (`hardware/qcom/display-caf/msm8916`), `libril`, `Dialer`, `ContactsCommon`, `Telephony`, and `bootable/recovery`.
+- **[hmtheboy154/android_device_nokia_Argon](https://github.com/hmtheboy154/android_device_nokia_Argon)** — Initial Nokia 8110 4G (`Argon`) device tree & recovery reference used as a starting point.
+- **[kaios-dev/Nokia_8110_4G_OSS](https://github.com/kaios-dev/Nokia_8110_4G_OSS)** (`17.00.17.01`, HMD Global / Nokia OSS) — Linux 3.10 kernel sources and ARM UAPI headers (`KERNEL_OBJ/usr`).
+- **[TheMuppets/proprietary_vendor_motorola](https://github.com/TheMuppets/proprietary_vendor_motorola)** (`cm-13.0`, `athene`) — 32-bit ARM Marshmallow `org.codeaurora.ims` (`ims.apk`), `libimscamera_jni.so`, and `libimsmedia_jni.so` used for VoLTE.
+- **[sspanak/tt9](https://github.com/sspanak/tt9)** — **Traditional T9 (`TT9 v60.0`)** hardware keypad IME for Android 6.0.
+- **[andybalholm/edl](https://github.com/andybalholm/edl)** & **[BananaHackers](https://bananahackers.net/)** — Qualcomm EDL flashing tool and Nokia 8110 4G (`TA-1048`) Firehose / hardware documentation.
+- **Antigravity (Google DeepMind)** — Collaboration on the bring-up, debugging, source patches, and custom utilities (`nokia_mouse`, `NokiaGuide`, `NokiaDialer`, `NokiaLauncher`).
 
 ## Building
 1. Place this repository at `device/nokia/argon/`.
