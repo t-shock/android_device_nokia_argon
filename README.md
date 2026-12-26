@@ -1,9 +1,10 @@
-# LineageOS 14.1 (Android 7.1.2) for Nokia 8110 4G (`argon` / `TA-1048`)
+# LineageOS 14.1 Lite (Android 7.1.2) for Nokia 8110 4G (`argon` / `TA-1048`)
 
-A complete, working **Android 7.1.2 (LineageOS 14.1 / `cm-14.1`, `NJH47F`)** port for the **Nokia 8110 4G (`TA-1048`, Dual SIM, codename `argon`)**, replacing its stock KaiOS 2.5 firmware while keeping the stock Linux 3.10 kernel, Qualcomm Snapdragon 205 (`MSM8905` / `MSM8909`) modem/radio firmware, Dual SIM + 4G LTE + VoLTE, and unlocking API 24/25 apps including **Traditional T9 (`TT9 v65.0`)** and **Chromium WebView 119**.
+A lightweight, hardened **Android 7.1.2 (LineageOS 14.1 / `cm-14.1-lite`, `NJH47F`)** port for the **Nokia 8110 4G (`TA-1048`, Dual SIM, codename `argon`)**, replacing its stock KaiOS 2.5 firmware while keeping the stock Linux 3.10 kernel, Qualcomm Snapdragon 205 (`MSM8905` / `MSM8909`) modem/radio firmware, Dual SIM + 4G LTE + VoLTE, and unlocking API 24/25 apps including **Traditional T9 (`TT9 v65.0`)** and **Chromium WebView 119**.
 
 > **Branches:**
-> - **`cm-14.1` (this branch):** LineageOS 14.1 (Android 7.1.2) — Release [`v2.0-lineage14.1`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v2.0-lineage14.1)
+> - **`cm-14.1-lite` (this branch):** LineageOS 14.1 Lite (Android 7.1.2, 508 MB `system.img`) — Release [`v2.1-lineage14.1-lite`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v2.1-lineage14.1-lite)
+> - **`cm-14.1`:** LineageOS 14.1 (Android 7.1.2, 542 MB `system.img`) — Release [`v2.0-lineage14.1`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v2.0-lineage14.1)
 > - **`main`:** LineageOS 13.0 (Android 6.0.1 / `cm-13.0`) — Release [`v1.0-lineage13`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v1.0-lineage13)
 
 ---
@@ -69,8 +70,20 @@ A complete, working **Android 7.1.2 (LineageOS 14.1 / `cm-14.1`, `NJH47F`)** por
 - **`#`:** Quick-cycle **Ring → Vibrate → Silent**
 - **`OK`, `Back`, `Call`, or wait 3.5s:** Close
 
-### 3. Optional Companion Launcher
-[**8110 Launcher**](https://github.com/t-shock/8110-4g-android-launcher) (~15 KB customizable D-pad launcher with Dual SIM / VoLTE status & 6 color themes) is **not** baked into `system.img` — install it optionally via `adb install -r 8110-Launcher-v1.2.apk`.
+### 3. Pre-Baked Companion Launcher
+[**8110 Launcher v1.2**](https://github.com/t-shock/8110-4g-android-launcher) (~19 KB customizable D-pad launcher with Dual SIM / VoLTE status & 6 color themes) is **pre-baked** into `/system/app/NokiaLauncher/` in `cm-14.1-lite`, replacing `Trebuchet`.
+
+---
+
+## What's New in `cm-14.1-lite` (`v2.1-lineage14.1-lite`)
+- **36 MB smaller `/system` (542 MB → 508 MB sparse, 492 MB used / 281 MB free):**
+  - Removed **`Trebuchet`**, **`LatinIME`**, and **`Terminal`** via `LOCAL_OVERRIDES_PACKAGES`.
+  - Trimmed unused ringtones/notifications/alarms `.ogg` files (**16 MB → 444 KB**, keeping `Orion.ogg`, `Ring_Synth_04.ogg`, `Argon.ogg`, `Beryllium.ogg`, and `Helium.ogg`).
+- **Pre-baked 8110 Launcher v1.2:** Added `NokiaLauncher/` as the default home screen and swapped `com.cyanogenmod.trebuchet` → `com.nokia.launcher` in the first-boot `speed` compile list.
+- **Updated Root CA Bundle:** Replaced `/system/etc/security/cacerts/` with **113 fresh pure-PEM Mozilla root CA certs** (`configs/cacerts/`, `456K`) for modern HTTPS compatibility.
+- **Tighter RAM / ZRAM / LMK Tuning:** `ro.sys.fw.bg_apps_limit=2`, `vm.swappiness=100`, `vm.page-cluster=0`, and LMK `minfree=4096,6144,8192,12288,16384,20480` (255 MB ZRAM active).
+- **Stock Dialer Hardware Keypad Fix:** Ported `nokia8110_hw_keypad` to `patches/packages_apps_Dialer.patch` with a finite **150 ms DTMF tone** (`TONE_LENGTH_MS`) so `0–9`, `*`, `#`, `DEL`, and `CALL`/`OK` work directly on the physical keypad without sticking beeps.
+- **Kept `ro.adb.secure=0` (`ro.secure=0`)** for convenient root ADB access.
 
 ---
 
