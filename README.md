@@ -5,7 +5,7 @@ A lightweight, hardened **Android 7.1.2 (LineageOS 14.1 / `cm-14.1-lite`, `NJH47
 > **Branches:**
 > - **`cm-14.1-lite` (this branch):** LineageOS 14.1 Lite (Android 7.1.2, 508 MB `system.img`) — Release [`v2.1-lineage14.1-lite`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v2.1-lineage14.1-lite)
 > - **`cm-14.1`:** LineageOS 14.1 (Android 7.1.2, 542 MB `system.img`) — Release [`v2.0-lineage14.1`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v2.0-lineage14.1)
-> - **`main`:** LineageOS 13.0 (Android 6.0.1 / `cm-13.0`) — Release [`v1.0-lineage13`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v1.0-lineage13)
+> - **`cm-13.0`:** LineageOS 13.0 (Android 6.0.1 / `cm-13.0`) — Release [`v1.0-lineage13`](https://github.com/t-shock/android_device_nokia_argon/releases/tag/v1.0-lineage13)
 
 ---
 
