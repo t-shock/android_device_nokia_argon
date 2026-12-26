@@ -44,6 +44,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:system/etc/permissions/android.hardware.bluetooth_le.xml \
     frameworks/native/data/etc/android.hardware.location.gps.xml:system/etc/permissions/android.hardware.location.gps.xml \
     frameworks/native/data/etc/android.hardware.camera.flash-autofocus.xml:system/etc/permissions/android.hardware.camera.flash-autofocus.xml \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:system/etc/permissions/android.hardware.usb.accessory.xml \
     frameworks/native/data/etc/android.hardware.audio.low_latency.xml:system/etc/permissions/android.hardware.audio.low_latency.xml
 
 # Audio & Media packages
@@ -85,6 +86,7 @@ PRODUCT_PACKAGES += \
     NokiaGuide \
     NokiaDialer \
     TraditionalT9 \
+    ims \
     hwcomposer.msm8909 \
     gralloc.msm8909 \
     copybit.msm8909 \
@@ -112,7 +114,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 
 # Low-RAM 512MB Optimizations (HWUI, dex2oat, bg_apps_limit)
 PRODUCT_PROPERTY_OVERRIDES += \
-    dalvik.vm.dex2oat-filter=space \
+    dalvik.vm.dex2oat-filter=interpret-only \
     dalvik.vm.image-dex2oat-filter=speed \
     dalvik.vm.dex2oat-threads=1 \
     dalvik.vm.boot-dex2oat-threads=2 \

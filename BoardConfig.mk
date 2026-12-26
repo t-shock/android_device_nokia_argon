@@ -72,3 +72,4 @@ BOARD_CANT_BUILD_RECOVERY_FROM_BOOT_PATCH := true
 # System properties (preserves spaces such as rild.libargs=-d /dev/smd0)
 TARGET_SYSTEM_PROP := device/nokia/argon/system.prop
 BOARD_RECOVERY_NEEDS_FBIOPAN_DISPLAY := true
+POLICYVERS := 29

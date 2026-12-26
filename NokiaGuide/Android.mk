@@ -7,17 +7,27 @@ LOCAL_PACKAGE_NAME := NokiaGuide
 LOCAL_CERTIFICATE := testkey
 LOCAL_PROGUARD_ENABLED := disabled
 
-# Exclude unused 512 MB RAM bloatware & AudioFX (which triggers mediaserver createEffect_l crash)
+# Exclude unused 512 MB RAM bloatware & AudioFX (triggers mediaserver createEffect_l crash)
+# Note: DeskClock and Jelly browser are intentionally kept.
 LOCAL_OVERRIDES_PACKAGES := \
     AudioFX \
     BackupRestoreConfirmation \
     BasicDreams \
     BluetoothMidiService \
+    BookmarkProvider \
     CMBugReport \
     CMStats \
     CMUpdater \
+    Calendar \
+    CalendarProvider \
     CallLogBackup \
+    CtsShimPrebuilt \
+    CtsShimPrivPrebuilt \
     Development \
+    EasterEgg \
+    Email \
+    EmergencyInfo \
+    Exchange2 \
     Galaxy4 \
     HTMLViewer \
     HoloSpiralWallpaper \
@@ -25,15 +35,22 @@ LOCAL_OVERRIDES_PACKAGES := \
     LiveWallpapersPicker \
     LockClock \
     ManagedProvisioning \
+    MtpDocumentsProvider \
     NoiseField \
     OneTimeInitializer \
     PacProcessor \
     PhaseBeam \
     PhotoTable \
     PicoTts \
+    PrintRecommendationService \
     PrintSpooler \
     SharedStorageBackup \
+    StorageManager \
+    Updater \
+    WallpaperBackup \
     WallpaperCropper \
-    WallpaperPicker
+    WallpaperPicker \
+    WeatherManagerService \
+    WeatherProvider
 
 include $(BUILD_PACKAGE)

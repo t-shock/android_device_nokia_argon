@@ -1,22 +1,20 @@
-diff --git a/core/Makefile b/core/Makefile
-index 75f3b57..586ce4b 100644
---- a/core/Makefile
-+++ b/core/Makefile
-@@ -1122,7 +1122,7 @@ endif
- 	$(hide) ./build/tools/releasetools/make_recovery_patch $(ota_temp_root) $(ota_temp_root)
- 	$(hide) rm -f $(TARGET_OUT)/bin/install-recovery.sh
- 	$(hide) rm -f $(TARGET_OUT)/recovery-from-boot.p
--	$(hide) cp $(ota_temp_root)/SYSTEM/bin/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh
-+	$(hide) cp $(ota_temp_root)/SYSTEM/bin/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh 2>/dev/null || cp $(ota_temp_root)/SYSTEM/etc/install-recovery.sh $(TARGET_OUT)/bin/install-recovery.sh
- 	$(hide) cp $(ota_temp_root)/SYSTEM/recovery-from-boot.p $(TARGET_OUT)/recovery-from-boot.p
+diff --git a/core/main.mk b/core/main.mk
+index 7df4dcb..0fc3f82 100644
+--- a/core/main.mk
++++ b/core/main.mk
+@@ -359,8 +359,13 @@ user_variant := $(filter user userdebug,$(TARGET_BUILD_VARIANT))
+ enable_target_debugging := true
+ tags_to_install :=
+ ifneq (,$(user_variant))
+-  # Target is secure in user builds.
+-  ADDITIONAL_DEFAULT_PROPERTIES += ro.secure=1
++  # Nokia 8110 4G: allow unsecured root ADB in userdebug builds
++  ifeq ($(user_variant),userdebug)
++    ADDITIONAL_DEFAULT_PROPERTIES += ro.secure=0
++    ADDITIONAL_DEFAULT_PROPERTIES += ro.adb.secure=0
++  else
++    ADDITIONAL_DEFAULT_PROPERTIES += ro.secure=1
++  endif
+   ADDITIONAL_DEFAULT_PROPERTIES += security.perf_harden=1
  
- $(RECOVERY_RESOURCE_ZIP): $(INSTALLED_RECOVERYIMAGE_TARGET)
-diff --git a/core/proguard.flags b/core/proguard.flags
-index 0641627..9aa9deb 100644
---- a/core/proguard.flags
-+++ b/core/proguard.flags
-@@ -16,3 +16,4 @@
- }
- 
- -include proguard_basic_keeps.flags
-+-ignorewarnings
+   ifeq ($(user_variant),user)

@@ -1,8 +1,8 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 7d07a0b..2260ee8 100644
+index ee89053..87c7ea5 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -70,6 +70,7 @@
+@@ -72,6 +72,7 @@
  
      <application
          android:name="DialerApplication"
@@ -10,75 +10,54 @@ index 7d07a0b..2260ee8 100644
          android:label="@string/applicationLabel"
          android:icon="@mipmap/ic_launcher_phone"
          android:hardwareAccelerated="true"
-diff --git a/src/com/android/dialer/DialtactsActivity.java b/src/com/android/dialer/DialtactsActivity.java
-index 6f445aa..872d82a 100644
---- a/src/com/android/dialer/DialtactsActivity.java
-+++ b/src/com/android/dialer/DialtactsActivity.java
-@@ -1735,4 +1735,45 @@ public class DialtactsActivity extends TransactionSafeActivity implements View.O
+diff --git a/InCallUI/src/com/android/incallui/CallCardPresenter.java b/InCallUI/src/com/android/incallui/CallCardPresenter.java
+index 8742f98..1ccb09a 100644
+--- a/InCallUI/src/com/android/incallui/CallCardPresenter.java
++++ b/InCallUI/src/com/android/incallui/CallCardPresenter.java
+@@ -198,10 +198,17 @@ public class CallCardPresenter extends Presenter<CallCardPresenter.CallCardUi> i
+             mContactsPreferences.refreshValue(ContactsPreferences.DISPLAY_ORDER_KEY);
          }
-         return FloatingActionButtonController.ALIGN_END;
-     }
-+
-+    // nokia8110_hw_keypad: direct hardware keypad dialing without mouse
-+    @Override
-+    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
-+        boolean isDialKey = (keyCode >= android.view.KeyEvent.KEYCODE_0 && keyCode <= android.view.KeyEvent.KEYCODE_9)
-+                || keyCode == android.view.KeyEvent.KEYCODE_STAR
-+                || keyCode == android.view.KeyEvent.KEYCODE_POUND;
-+        if (isDialKey && event.getRepeatCount() == 0) {
-+            if (!mIsDialpadShown) {
-+                showDialpadFragment(false);
-+                final int kc = keyCode;
-+                getWindow().getDecorView().post(new Runnable() {
-+                    @Override
-+                    public void run() {
-+                        if (mDialpadFragment != null) {
-+                            mDialpadFragment.keyPressed(kc);
-+                        }
-+                    }
-+                });
-+            } else if (mDialpadFragment != null) {
-+                mDialpadFragment.keyPressed(keyCode);
-+            }
-+            return true;
-+        }
-+        if (mIsDialpadShown && mDialpadFragment != null) {
-+            if (keyCode == android.view.KeyEvent.KEYCODE_DEL) {
-+                mDialpadFragment.keyPressed(android.view.KeyEvent.KEYCODE_DEL);
-+                return true;
-+            }
-+            if (keyCode == android.view.KeyEvent.KEYCODE_CALL
-+                    || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
-+                    || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
-+                mDialpadFragment.handleDialButtonPressed();
-+                return true;
-+            }
-+        } else if (!mIsDialpadShown && keyCode == android.view.KeyEvent.KEYCODE_CALL) {
-+            showDialpadFragment(false);
-+            return true;
-+        }
-+        return super.onKeyDown(keyCode, event);
-+    }
- }
-diff --git a/src/com/android/dialer/dialpad/DialpadFragment.java b/src/com/android/dialer/dialpad/DialpadFragment.java
-index 0b2c901..dfcec51 100644
---- a/src/com/android/dialer/dialpad/DialpadFragment.java
-+++ b/src/com/android/dialer/dialpad/DialpadFragment.java
-@@ -866,7 +866,7 @@ public class DialpadFragment extends Fragment
-         ((Context) getActivity()).unregisterReceiver(mCallStateReceiver);
-     }
  
--    private void keyPressed(int keyCode) {
-+    public void keyPressed(int keyCode) {
-         if (getView() == null || getView().getTranslationY() != 0) {
-             return;
+-        // Contact search may have completed before ui is ready.
++        // Nokia 8110: populate raw caller number immediately on frame 1
++        if (mPrimary != null && mPrimaryContactInfo == null && !mPrimary.isConferenceCall()) {
++            mPrimaryContactInfo = ContactInfoCache.buildCacheEntryFromCall(
++                    mContext, mPrimary, mPrimary.getState() == Call.State.INCOMING);
++        }
+         if (mPrimaryContactInfo != null) {
+             updatePrimaryDisplayInfo();
          }
-@@ -1272,7 +1272,7 @@ public class DialpadFragment extends Fragment
-      * user needs to press the dial button again, to dial it (general
-      * case described above).
-      */
--    private void handleDialButtonPressed() {
-+    public void handleDialButtonPressed() {
-         if (isDigitsEmpty()) { // No number entered.
-             handleDialButtonClickWithEmptyDigits();
-         } else {
++        if (mPrimary != null) {
++            updatePrimaryCallState();
++        }
+ 
+         // Register for call state changes last
+         InCallPresenter.getInstance().addListener(this);
+diff --git a/InCallUI/src/com/android/incallui/InCallPresenter.java b/InCallUI/src/com/android/incallui/InCallPresenter.java
+index fb96a1a..efd204b 100644
+--- a/InCallUI/src/com/android/incallui/InCallPresenter.java
++++ b/InCallUI/src/com/android/incallui/InCallPresenter.java
+@@ -1549,6 +1549,8 @@ public class InCallPresenter implements CallList.Listener,
+             if (isActivityStarted()) {
+                 mInCallActivity.showCallCardFragment(true);
+                 mInCallActivity.dismissPendingDialogs();
++            } else {
++                showInCall(false /* showDialpad */, false /* newOutgoingCall */);
+             }
+             if (!startUi(newState)) {
+                 // startUI refused to start the UI. This indicates that it needed to restart the
+diff --git a/InCallUI/src/com/android/incallui/StatusBarNotifier.java b/InCallUI/src/com/android/incallui/StatusBarNotifier.java
+index 1efa3cc..8a34ec1 100644
+--- a/InCallUI/src/com/android/incallui/StatusBarNotifier.java
++++ b/InCallUI/src/com/android/incallui/StatusBarNotifier.java
+@@ -780,8 +780,8 @@ public class StatusBarNotifier implements InCallPresenter.InCallStateListener,
+         // to the status bar).  Setting fullScreenIntent will cause
+         // the InCallScreen to be launched immediately *unless* the
+         // current foreground activity is marked as "immersive".
+-        Log.d(this, "- Setting fullScreenIntent: " + intent);
+-        builder.setFullScreenIntent(intent, true);
++        // Nokia 8110: InCallPresenter launches InCallActivity directly via showInCall() at t=0
++        Log.d(this, "- Skipping redundant fullScreenIntent: " + intent);
+ 
+         // Ugly hack alert:
+         //

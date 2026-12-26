@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Nokia 8110 4G (TA-1048) post-boot bringup for LineageOS 13.0
+# Nokia 8110 4G (TA-1048) post-boot bringup for LineageOS 14.1
 
 if [ -c /dev/wcnss_wlan ]; then
     echo 1 > /dev/wcnss_wlan 2>/dev/null
@@ -23,23 +23,30 @@ echo "3072,4608,6144,9216,12288,16384" > /sys/module/lowmemorykiller/parameters/
 stop tftp_server 2>/dev/null
 echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
 
-# Post-boot defaults & universal VoLTE IMS APN auto-seeder (Single & Dual SIM)
+# Post-boot defaults, core UI AOT speed compile, & universal VoLTE IMS APN auto-seeder
 (
     while [ "$(getprop sys.boot_completed)" != "1" ]; do
         sleep 2
     done
+    sleep 4
 
-    if [ ! -f /data/misc/nokia8110_defaults_v1 ]; then
+    if [ ! -f /data/misc/nokia8110_defaults_v2 ]; then
         settings put system dtmf_tone 0
         settings put global window_animation_scale 0.0
         settings put global transition_animation_scale 0.0
         settings put global animator_duration_scale 0.0
         ime enable io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
+        settings put secure enabled_input_methods "com.android.inputmethod.latin/.LatinIME:io.github.sspanak.tt9/.ime.TraditionalT9"
+        settings put secure default_input_method "io.github.sspanak.tt9/.ime.TraditionalT9"
         ime set io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
-        touch /data/misc/nokia8110_defaults_v1
+        # AOT-compile core UI apps to native code (huge speedup on Cortex-A7 vs interpret-only)
+        for pkg in com.android.settings com.android.systemui com.android.dialer com.android.phone io.github.sspanak.tt9 com.cyanogenmod.trebuchet; do
+            cmd package compile -m speed -f "$pkg" >/dev/null 2>&1
+        done
+        touch /data/misc/nokia8110_defaults_v2
     fi
 
-    # Wait up to ~60s for SIM(s) to report MCC+MNC (covers SIM PIN unlock) and auto-seed IMS APN if missing
+    # Wait up to ~60s for SIM(s) to report MCC+MNC and auto-seed IMS APN if missing
     i=0
     while [ $i -lt 20 ]; do
         NUMS=$(getprop gsm.sim.operator.numeric | tr "," " ")
@@ -50,16 +57,7 @@ echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/
                     if ! echo "$EXISTING" | grep -q "Row:"; then
                         MCC=${NUM:0:3}
                         MNC=${NUM:3}
-                        content insert --uri content://telephony/carriers \
-                            --bind name:s:IMS \
-                            --bind numeric:s:"$NUM" \
-                            --bind mcc:s:"$MCC" \
-                            --bind mnc:s:"$MNC" \
-                            --bind apn:s:ims \
-                            --bind type:s:ims \
-                            --bind protocol:s:IPV4V6 \
-                            --bind roaming_protocol:s:IPV4V6 \
-                            --bind carrier_enabled:i:1 >/dev/null 2>&1
+                        content insert --uri content://telephony/carriers                             --bind name:s:IMS                             --bind numeric:s:"$NUM"                             --bind mcc:s:"$MCC"                             --bind mnc:s:"$MNC"                             --bind apn:s:ims                             --bind type:s:ims                             --bind protocol:s:IPV4V6                             --bind roaming_protocol:s:IPV4V6                             --bind carrier_enabled:i:1 >/dev/null 2>&1
                     fi
                     ;;
             esac

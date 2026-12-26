@@ -1,2 +1,2 @@
-add_lunch_combo cm_argon-userdebug
-add_lunch_combo cm_argon-eng
+add_lunch_combo lineage_argon-userdebug
+add_lunch_combo lineage_argon-eng

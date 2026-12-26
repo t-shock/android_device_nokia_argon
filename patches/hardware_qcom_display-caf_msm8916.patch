@@ -1,9 +1,13 @@
 diff --git a/libhwcomposer/hwc_utils.cpp b/libhwcomposer/hwc_utils.cpp
-index cc8ed44..1bc8222 100644
+index b365c78..e173f71 100644
 --- a/libhwcomposer/hwc_utils.cpp
 +++ b/libhwcomposer/hwc_utils.cpp
-@@ -82,7 +82,7 @@ uint32_t stdRefreshRates[] = { 30, 24, 48, 60 };
- static uint32_t getFBformat(fb_var_screeninfo vinfo) {
+@@ -79,10 +79,10 @@ namespace qhwc {
+ // Std refresh rates for digital videos- 24p, 30p, 48p and 60p
+ uint32_t stdRefreshRates[] = { 30, 24, 48, 60 };
+ 
+-static uint32_t getFBformat(fb_var_screeninfo /*vinfo*/) {
++static uint32_t getFBformat(fb_var_screeninfo vinfo) {
      uint32_t fbformat = HAL_PIXEL_FORMAT_RGBA_8888;
  
 -#ifdef GET_FRAMEBUFFER_FORMAT_FROM_HWC

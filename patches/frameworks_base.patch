@@ -1,36 +1,23 @@
-diff --git a/packages/StatementService/Android.mk b/packages/StatementService/Android.mk
-index 470d824a..7aaaeeaa 100644
---- a/packages/StatementService/Android.mk
-+++ b/packages/StatementService/Android.mk
-@@ -30,6 +30,7 @@ LOCAL_STATIC_JAVA_LIBRARIES := \
-     libprotobuf-java-nano \
-     volley
- 
-+LOCAL_JAVA_LIBRARIES += okhttp
- include $(BUILD_PACKAGE)
- 
- include $(call all-makefiles-under,$(LOCAL_PATH)/src)
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java b/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
-index 4c88a6d9..381acc63 100755
+index 68161f62..287de38c 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/BaseStatusBar.java
-@@ -2236,6 +2236,11 @@ public abstract class BaseStatusBar extends SystemUI implements
-                 || notification.vibrate != null;
-         boolean isHighPriority = sbn.getScore() >= INTERRUPTION_THRESHOLD;
-         boolean isFullscreen = notification.fullScreenIntent != null;
-+        // Nokia 8110 (no touchscreen): never shrink full-screen intents (incoming calls,
-+        // alarms) into a heads-up; always launch the full-screen activity instead.
-+        if (isFullscreen) {
+@@ -2615,6 +2615,10 @@ public abstract class BaseStatusBar extends SystemUI implements
+         }
+ 
+         if (sbn.getNotification().fullScreenIntent != null) {
++            // Nokia 8110 (no touchscreen): always launch full-screen incoming call / alarm
 +            return false;
 +        }
-         boolean hasTicker = mHeadsUpTicker && !TextUtils.isEmpty(notification.tickerText);
-         boolean isAllowed = notification.extras.getInt(Notification.EXTRA_AS_HEADS_UP,
-                 Notification.HEADS_UP_ALLOWED) != Notification.HEADS_UP_NEVER;
++        if (false && sbn.getNotification().fullScreenIntent != null) {
+             if (mAccessibilityManager.isTouchExplorationEnabled()) {
+                 if (DEBUG) Log.d(TAG, "No peeking: accessible fullscreen: " + sbn.getKey());
+                 return false;
 diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
-index c7f4d0f9..05e42ef1 100644
+index 35c32ca1..60962665 100644
 --- a/services/core/java/com/android/server/TelephonyRegistry.java
 +++ b/services/core/java/com/android/server/TelephonyRegistry.java
-@@ -79,7 +79,7 @@ import com.android.server.am.BatteryStatsService;
+@@ -78,7 +78,7 @@ import com.android.server.am.BatteryStatsService;
   * Eventually we may want to remove the notion of dummy value but for now this
   * looks like the best approach.
   */
@@ -39,14 +26,13 @@ index c7f4d0f9..05e42ef1 100644
      private static final String TAG = "TelephonyRegistry";
      private static final boolean DBG = false; // STOPSHIP if true
      private static final boolean DBG_LOC = false; // STOPSHIP if true
-@@ -700,6 +700,256 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+@@ -691,6 +691,249 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
          }
      }
  
 +    // --- Nokia 8110 4G: Instant (<20 ms) Incoming Call Caller-ID Splash ---
 +    private static volatile TelephonyRegistry sInstance;
 +    private android.view.View mInstantCallView;
-+    private android.view.View mInstantTopCard;
 +    private android.widget.TextView mInstantStateView;
 +    private android.widget.TextView mInstantNameView;
 +    private android.widget.TextView mInstantNumberView;
@@ -76,11 +62,8 @@ index c7f4d0f9..05e42ef1 100644
 +                android.view.WindowManager wm = (android.view.WindowManager)
 +                        mContext.getSystemService(Context.WINDOW_SERVICE);
 +                wm.removeViewImmediate(mInstantCallView);
-+            } catch (Exception e) {
-+                // ignore
-+            }
++            } catch (Exception ignored) {}
 +            mInstantCallView = null;
-+            mInstantTopCard = null;
 +            mInstantStateView = null;
 +            mInstantNameView = null;
 +            mInstantNumberView = null;
@@ -89,13 +72,12 @@ index c7f4d0f9..05e42ef1 100644
 +        }
 +    }
 +
-+    private void handleInstantIncomingOverlay(final int subId, final int state,
++    private void handleInstantIncomingOverlay(final int phoneId, final int state,
 +            final String incomingNumber) {
 +        sInstance = this;
 +        final long ident = Binder.clearCallingIdentity();
 +        try {
 +            if (state == TelephonyManager.CALL_STATE_RINGING) {
-+                final int phoneId = SubscriptionManager.getPhoneId(subId);
 +                final int simCount = TelephonyManager.getDefault().getPhoneCount();
 +                com.android.server.UiThread.getHandler().postAtFrontOfQueue(new Runnable() {
 +                    @Override
@@ -234,7 +216,6 @@ index c7f4d0f9..05e42ef1 100644
 +            try {
 +                wm.addView(root, lp);
 +                mInstantCallView = root;
-+                mInstantTopCard = topCard;
 +                mInstantStateView = stateTv;
 +                mInstantNameView = nameTv;
 +                mInstantNumberView = numTv;
@@ -270,8 +251,7 @@ index c7f4d0f9..05e42ef1 100644
 +                        if (c != null && c.moveToFirst()) {
 +                            foundName = c.getString(0);
 +                        }
-+                    } catch (Exception e) {
-+                        // ignore
++                    } catch (Exception ignored) {
 +                    } finally {
 +                        if (c != null) try { c.close(); } catch (Exception ignored) {}
 +                    }
@@ -296,37 +276,36 @@ index c7f4d0f9..05e42ef1 100644
      public void notifyCallState(int state, String incomingNumber) {
          if (!checkNotifyPermission("notifyCallState()")) {
              return;
-@@ -755,6 +1005,7 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+@@ -750,6 +993,7 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
              }
              handleRemoveListLocked();
          }
-+        handleInstantIncomingOverlay(subId, state, incomingNumber);
-         broadcastCallStateChanged(state, incomingNumber, subId);
++        handleInstantIncomingOverlay(phoneId, state, incomingNumber);
+         broadcastCallStateChanged(state, incomingNumber, phoneId, subId);
      }
  
 diff --git a/services/core/java/com/android/server/am/ActivityRecord.java b/services/core/java/com/android/server/am/ActivityRecord.java
-index 3de20095..c26bdd0a 100755
+index a3ace26d..7f52bbf6 100755
 --- a/services/core/java/com/android/server/am/ActivityRecord.java
 +++ b/services/core/java/com/android/server/am/ActivityRecord.java
-@@ -1014,6 +1014,9 @@ final class ActivityRecord {
+@@ -1242,6 +1242,9 @@ final class ActivityRecord {
      }
  
      void windowsDrawnLocked() {
 +        if (shortComponentName != null && shortComponentName.contains("InCallActivity")) {
 +            com.android.server.TelephonyRegistry.onInCallActivityDrawn();
 +        }
+         mStackSupervisor.mActivityMetricsLogger.notifyWindowsDrawn();
          if (displayStartTime != 0) {
              reportLaunchTimeLocked(SystemClock.uptimeMillis());
-         }
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 63390073..2ef03f9d 100644
+index 6a22c505..eb59914d 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-@@ -3156,6 +3156,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
-             mPendingMetaAction = false;
+@@ -3713,6 +3713,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             mPendingCapsLockToggle = false;
          }
  
-+        // --- Nokia 8110: Global Software Volume HUD & Hold-CALL trigger ---
 +        long nokiaVolRes = interceptNokiaVolumeKeys(keyCode, down, repeatCount);
 +        if (nokiaVolRes != 0) {
 +            return nokiaVolRes;
@@ -335,7 +314,7 @@ index 63390073..2ef03f9d 100644
          if (keyCode == KeyEvent.KEYCODE_BACK && !down) {
              mHandler.removeCallbacks(mBackLongPress);
          }
-@@ -5604,6 +5610,400 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6476,6 +6481,391 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
      }
  
@@ -374,7 +353,6 @@ index 63390073..2ef03f9d 100644
 +    };
 +
 +    private long interceptNokiaVolumeKeys(int keyCode, boolean down, int repeatCount) {
-+        // Eat the matching ACTION_UP of whichever key closed the Volume HUD
 +        if (mNokiaVolClosingKey != 0 && keyCode == mNokiaVolClosingKey) {
 +            if (!down) {
 +                mNokiaVolClosingKey = 0;
@@ -383,14 +361,12 @@ index 63390073..2ef03f9d 100644
 +        }
 +
 +        if (mNokiaVolHudVisible) {
-+            // If CALL was held to open the HUD, ignore its release/repeats until released
 +            if (keyCode == KeyEvent.KEYCODE_CALL && mNokiaCallConsumedForVol) {
 +                if (!down) {
 +                    mNokiaCallConsumedForVol = false;
 +                }
 +                return -1;
 +            }
-+
 +            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_2) {
 +                if (down) adjustNokiaVolumeStep(1);
 +                return -1;
@@ -421,14 +397,12 @@ index 63390073..2ef03f9d 100644
 +                }
 +                return -1;
 +            }
-+            // Any other key (e.g. HOME) closes the HUD and passes through
 +            if (down) {
 +                hideNokiaVolumeHud();
 +            }
 +            return 0;
 +        }
 +
-+        // HUD not visible: detect ~400 ms hold on Green CALL key without breaking short-tap CALL
 +        if (keyCode == KeyEvent.KEYCODE_CALL) {
 +            if (down) {
 +                if (mNokiaCallConsumedForVol) {
@@ -456,13 +430,13 @@ index 63390073..2ef03f9d 100644
 +    private void openNokiaVolumeHud() {
 +        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
 +        TelecomManager tm = getTelecommService();
-+        int idx = 0; // Default: Ring
++        int idx = 0;
 +        if ((tm != null && tm.isInCall())
 +                || (am != null && (am.getMode() == AudioManager.MODE_IN_CALL
 +                        || am.getMode() == AudioManager.MODE_IN_COMMUNICATION))) {
-+            idx = 2; // In-Call
++            idx = 2;
 +        } else if (am != null && am.isMusicActive()) {
-+            idx = 1; // Media
++            idx = 1;
 +        }
 +        mNokiaVolStreamIdx = idx;
 +        mNokiaVolHudVisible = true;
@@ -595,7 +569,6 @@ index 63390073..2ef03f9d 100644
 +            card.setBackground(bg);
 +            card.setPadding(10, 8, 10, 8);
 +
-+            // Stream selector tabs row: Ring | Media | Call | Alarm
 +            android.widget.LinearLayout tabRow = new android.widget.LinearLayout(mContext);
 +            tabRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
 +            mNokiaVolTabs = new android.widget.TextView[NOKIA_VOL_LABELS.length];
@@ -612,7 +585,6 @@ index 63390073..2ef03f9d 100644
 +            }
 +            card.addView(tabRow);
 +
-+            // Stream title + numeric value / ringer badge row
 +            android.widget.LinearLayout infoRow = new android.widget.LinearLayout(mContext);
 +            infoRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
 +            infoRow.setPadding(2, 6, 2, 4);
@@ -631,7 +603,6 @@ index 63390073..2ef03f9d 100644
 +            infoRow.addView(mNokiaVolValueTv);
 +            card.addView(infoRow);
 +
-+            // Horizontal volume bar
 +            mNokiaVolBar = new android.widget.ProgressBar(
 +                    mContext, null, android.R.attr.progressBarStyleHorizontal);
 +            mNokiaVolBar.setPadding(2, 2, 2, 4);
@@ -639,7 +610,6 @@ index 63390073..2ef03f9d 100644
 +                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
 +                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
 +
-+            // Key hints footer
 +            mNokiaVolHintTv = new android.widget.TextView(mContext);
 +            mNokiaVolHintTv.setTextColor(0xFFB0BEC5);
 +            mNokiaVolHintTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
@@ -736,11 +706,10 @@ index 63390073..2ef03f9d 100644
      /** {@inheritDoc} */
      @Override
      public int interceptKeyBeforeQueueing(KeyEvent event, int policyFlags) {
-@@ -5923,6 +6323,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6828,6 +7218,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                      useHapticFeedback = false; // suppress feedback if already non-interactive
                  }
                  if (down) {
-+                    // Nokia 8110: closing the slider flap ends/rejects any active or ringing call
 +                    if (mNokiaVolHudVisible) {
 +                        hideNokiaVolumeHud();
 +                    }
@@ -748,11 +717,10 @@ index 63390073..2ef03f9d 100644
                      sleepPress(event.getEventTime());
                  } else {
                      sleepRelease(event.getEventTime());
-@@ -5942,6 +6347,25 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6847,6 +7241,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              case KeyEvent.KEYCODE_WAKEUP: {
                  result &= ~ACTION_PASS_TO_USER;
                  isWakeKey = true;
-+                // Nokia 8110: KEY_WAKEUP is emitted by the slider Hall sensor on open -> answer call
 +                if (down) {
 +                    answerIncomingCallFast(15);
 +                }
@@ -760,7 +728,6 @@ index 63390073..2ef03f9d 100644
 +            }
 +
 +            case KeyEvent.KEYCODE_DEL: {
-+                // Nokia 8110: red End key (scancode 116) -> hang up / reject while ringing or in call
 +                TelecomManager telecomManager = getTelecommService();
 +                boolean tmRinging = android.telephony.TelephonyManager.getDefault().getCallState()
 +                        == android.telephony.TelephonyManager.CALL_STATE_RINGING;
@@ -774,7 +741,7 @@ index 63390073..2ef03f9d 100644
                  break;
              }
  
-@@ -5980,17 +6404,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6885,17 +7296,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              case KeyEvent.KEYCODE_CALL: {
                  if (down) {
                      TelecomManager telecomManager = getTelecommService();
