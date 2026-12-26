@@ -15,11 +15,11 @@ start ril-daemon2
 start ims_rtp_daemon
 /system/bin/nokia_mouse &
 
-# Low-RAM 512MB Runtime Tuning
+# Low-RAM 512MB Runtime Tuning (aggressive ZRAM + LMK for maximum foreground responsiveness)
 echo 0 > /sys/kernel/mm/ksm/run 2>/dev/null
-echo 90 > /proc/sys/vm/swappiness 2>/dev/null
+echo 100 > /proc/sys/vm/swappiness 2>/dev/null
 echo 0 > /proc/sys/vm/page-cluster 2>/dev/null
-echo "3072,4608,6144,9216,12288,16384" > /sys/module/lowmemorykiller/parameters/minfree 2>/dev/null
+echo "4096,6144,8192,12288,16384,20480" > /sys/module/lowmemorykiller/parameters/minfree 2>/dev/null
 stop tftp_server 2>/dev/null
 echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
 
@@ -36,11 +36,11 @@ echo interactive > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/
         settings put global transition_animation_scale 0.0
         settings put global animator_duration_scale 0.0
         ime enable io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
-        settings put secure enabled_input_methods "com.android.inputmethod.latin/.LatinIME:io.github.sspanak.tt9/.ime.TraditionalT9"
+        settings put secure enabled_input_methods "io.github.sspanak.tt9/.ime.TraditionalT9"
         settings put secure default_input_method "io.github.sspanak.tt9/.ime.TraditionalT9"
         ime set io.github.sspanak.tt9/.ime.TraditionalT9 >/dev/null 2>&1
         # AOT-compile core UI apps to native code (huge speedup on Cortex-A7 vs interpret-only)
-        for pkg in com.android.settings com.android.systemui com.android.dialer com.android.phone io.github.sspanak.tt9 com.cyanogenmod.trebuchet; do
+        for pkg in com.android.settings com.android.systemui com.android.dialer com.android.phone io.github.sspanak.tt9 com.nokia.launcher; do
             cmd package compile -m speed -f "$pkg" >/dev/null 2>&1
         done
         touch /data/misc/nokia8110_defaults_v2

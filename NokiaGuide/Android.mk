@@ -31,6 +31,7 @@ LOCAL_OVERRIDES_PACKAGES := \
     Galaxy4 \
     HTMLViewer \
     HoloSpiralWallpaper \
+    LatinIME \
     LiveWallpapers \
     LiveWallpapersPicker \
     LockClock \
@@ -46,6 +47,8 @@ LOCAL_OVERRIDES_PACKAGES := \
     PrintSpooler \
     SharedStorageBackup \
     StorageManager \
+    Terminal \
+    Trebuchet \
     Updater \
     WallpaperBackup \
     WallpaperCropper \

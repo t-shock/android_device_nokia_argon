@@ -85,6 +85,7 @@ PRODUCT_PACKAGES += \
     nokia_mouse \
     NokiaGuide \
     NokiaDialer \
+    NokiaLauncher \
     TraditionalT9 \
     ims \
     hwcomposer.msm8909 \
@@ -99,7 +100,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/wpa_supplicant.conf:system/etc/wifi/wpa_supplicant.conf \
     $(LOCAL_PATH)/configs/wpa_supplicant_overlay.conf:system/etc/wifi/wpa_supplicant_overlay.conf \
-    $(LOCAL_PATH)/configs/init.qcom.post_boot.sh:system/etc/init.qcom.post_boot.sh
+    $(LOCAL_PATH)/configs/init.qcom.post_boot.sh:system/etc/init.qcom.post_boot.sh \
+    $(call find-copy-subdir-files,*,$(LOCAL_PATH)/configs/cacerts,system/etc/security/cacerts)
 
 # Dual SIM (DSDS), Concurrent Data, and VoLTE (IMS) properties
 PRODUCT_PROPERTY_OVERRIDES += \
@@ -118,7 +120,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.image-dex2oat-filter=speed \
     dalvik.vm.dex2oat-threads=1 \
     dalvik.vm.boot-dex2oat-threads=2 \
-    ro.sys.fw.bg_apps_limit=4 \
+    ro.sys.fw.bg_apps_limit=2 \
     ro.hwui.texture_cache_size=16 \
     ro.hwui.layer_cache_size=8 \
     ro.hwui.r_buffer_cache_size=4 \

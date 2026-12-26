@@ -61,3 +61,104 @@ index 1efa3cc..8a34ec1 100644
  
          // Ugly hack alert:
          //
+diff --git a/src/com/android/dialer/DialtactsActivity.java b/src/com/android/dialer/DialtactsActivity.java
+index 4f4a241..2046ecd 100644
+--- a/src/com/android/dialer/DialtactsActivity.java
++++ b/src/com/android/dialer/DialtactsActivity.java
+@@ -1622,4 +1622,45 @@ public class DialtactsActivity extends TransactionSafeActivity implements View.O
+                 super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+         }
+     }
++
++    // nokia8110_hw_keypad: direct hardware keypad dialing without mouse
++    @Override
++    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
++        boolean isDialKey = (keyCode >= android.view.KeyEvent.KEYCODE_0 && keyCode <= android.view.KeyEvent.KEYCODE_9)
++                || keyCode == android.view.KeyEvent.KEYCODE_STAR
++                || keyCode == android.view.KeyEvent.KEYCODE_POUND;
++        if (isDialKey && event.getRepeatCount() == 0) {
++            if (!mIsDialpadShown) {
++                showDialpadFragment(false);
++                final int kc = keyCode;
++                getWindow().getDecorView().post(new Runnable() {
++                    @Override
++                    public void run() {
++                        if (mDialpadFragment != null) {
++                            mDialpadFragment.keyPressedFromHw(kc);
++                        }
++                    }
++                });
++            } else if (mDialpadFragment != null) {
++                mDialpadFragment.keyPressedFromHw(keyCode);
++            }
++            return true;
++        }
++        if (mIsDialpadShown && mDialpadFragment != null) {
++            if (keyCode == android.view.KeyEvent.KEYCODE_DEL) {
++                mDialpadFragment.keyPressedFromHw(android.view.KeyEvent.KEYCODE_DEL);
++                return true;
++            }
++            if (keyCode == android.view.KeyEvent.KEYCODE_CALL
++                    || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
++                    || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
++                mDialpadFragment.handleDialButtonPressed();
++                return true;
++            }
++        } else if (!mIsDialpadShown && keyCode == android.view.KeyEvent.KEYCODE_CALL) {
++            showDialpadFragment(false);
++            return true;
++        }
++        return super.onKeyDown(keyCode, event);
++    }
+ }
+diff --git a/src/com/android/dialer/dialpad/DialpadFragment.java b/src/com/android/dialer/dialpad/DialpadFragment.java
+index a961ddb..626c738 100644
+--- a/src/com/android/dialer/dialpad/DialpadFragment.java
++++ b/src/com/android/dialer/dialpad/DialpadFragment.java
+@@ -909,7 +909,36 @@ public class DialpadFragment extends Fragment
+         ((Context) getActivity()).unregisterReceiver(mCallStateReceiver);
+     }
+ 
+-    private void keyPressed(int keyCode) {
++    // nokia8110_hw_keypad: short finite DTMF tone so hardware presses never stick
++    public void keyPressedFromHw(int keyCode) {
++        if (getView() == null || getView().getTranslationY() != 0 || mDigits == null) {
++            return;
++        }
++        switch (keyCode) {
++            case KeyEvent.KEYCODE_1: playTone(ToneGenerator.TONE_DTMF_1, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_2: playTone(ToneGenerator.TONE_DTMF_2, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_3: playTone(ToneGenerator.TONE_DTMF_3, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_4: playTone(ToneGenerator.TONE_DTMF_4, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_5: playTone(ToneGenerator.TONE_DTMF_5, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_6: playTone(ToneGenerator.TONE_DTMF_6, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_7: playTone(ToneGenerator.TONE_DTMF_7, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_8: playTone(ToneGenerator.TONE_DTMF_8, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_9: playTone(ToneGenerator.TONE_DTMF_9, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_0: playTone(ToneGenerator.TONE_DTMF_0, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_POUND: playTone(ToneGenerator.TONE_DTMF_P, TONE_LENGTH_MS); break;
++            case KeyEvent.KEYCODE_STAR: playTone(ToneGenerator.TONE_DTMF_S, TONE_LENGTH_MS); break;
++            default: break;
++        }
++        getView().performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
++        KeyEvent event = new KeyEvent(KeyEvent.ACTION_DOWN, keyCode);
++        mDigits.onKeyDown(keyCode, event);
++        final int length = mDigits.length();
++        if (length == mDigits.getSelectionStart() && length == mDigits.getSelectionEnd()) {
++            mDigits.setCursorVisible(false);
++        }
++    }
++
++    public void keyPressed(int keyCode) {
+         if (getView() == null || getView().getTranslationY() != 0) {
+             return;
+         }
+@@ -1396,7 +1425,7 @@ public class DialpadFragment extends Fragment
+      * user needs to press the dial button again, to dial it (general
+      * case described above).
+      */
+-    private void handleDialButtonPressed() {
++    public void handleDialButtonPressed() {
+         if (isDigitsEmpty() && (mRecipients == null || !mRecipients.isShown())) {
+             // No number entered.
+             handleDialButtonClickWithEmptyDigits();
